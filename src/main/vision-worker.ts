@@ -22,9 +22,7 @@ async function detectPips(image: Frame): Promise<Detection> {
   try {
     cv.cvtColor(rgba, gray, cv.COLOR_RGBA2GRAY)
     cv.GaussianBlur(gray, gray, new cv.Size(5, 5), 0)
-    function collectTiles(threshold: number, mode: number) {
-      cv.threshold(gray, tileMask, threshold, 255, mode)
-      cv.morphologyEx(tileMask, tileMask, cv.MORPH_CLOSE, bridge)
+    function collectTiles() {
       cv.findContours(tileMask, tileContours, hierarchy, cv.RETR_EXTERNAL, cv.CHAIN_APPROX_SIMPLE)
 
       for (let i = 0; i < tileContours.size(); i++) {
@@ -43,10 +41,17 @@ async function detectPips(image: Frame): Promise<Detection> {
       }
     }
 
-    collectTiles(0, cv.THRESH_BINARY | cv.THRESH_OTSU)
     // On white backgrounds the light pieces have darker bodies and outlines.
-    collectTiles(242, cv.THRESH_BINARY_INV)
-    collectTiles(225, cv.THRESH_BINARY_INV)
+    for (const [threshold, mode] of [[0, cv.THRESH_BINARY | cv.THRESH_OTSU], [242, cv.THRESH_BINARY_INV], [225, cv.THRESH_BINARY_INV]]) {
+      cv.threshold(gray, tileMask, threshold, 255, mode)
+      cv.morphologyEx(tileMask, tileMask, cv.MORPH_CLOSE, bridge)
+      collectTiles()
+    }
+    if (!tiles.length) {
+      cv.Canny(gray, tileMask, 12, 32)
+      cv.morphologyEx(tileMask, tileMask, cv.MORPH_CLOSE, bridge)
+      collectTiles()
+    }
 
     if (!tiles.length) return { pips: [], tiles: 0 }
     const pixels = image.data
@@ -58,30 +63,48 @@ async function detectPips(image: Frame): Promise<Detection> {
 
     cv.GaussianBlur(ink, ink, new cv.Size(3, 3), 0)
     cv.adaptiveThreshold(ink, pipMask, 255, cv.ADAPTIVE_THRESH_GAUSSIAN_C, cv.THRESH_BINARY_INV, 31, 15)
-    cv.morphologyEx(pipMask, pipMask, cv.MORPH_OPEN, pipKernel)
-    cv.findContours(pipMask, pipContours, hierarchy, cv.RETR_LIST, cv.CHAIN_APPROX_SIMPLE)
     const pips: Detection['pips'] = []
-    for (let i = 0; i < pipContours.size(); i++) {
-      const contour = pipContours.get(i)
-      try {
-        const area = cv.contourArea(contour)
-        if (area < 7) continue
+    function collectPips(retrieval: number) {
+      cv.morphologyEx(pipMask, pipMask, cv.MORPH_OPEN, pipKernel)
+      cv.findContours(pipMask, pipContours, hierarchy, retrieval, cv.CHAIN_APPROX_SIMPLE)
+      for (let i = 0; i < pipContours.size(); i++) {
+        const contour = pipContours.get(i)
+        try {
+          const area = cv.contourArea(contour)
+          if (area < 7) continue
 
-        const perimeter = cv.arcLength(contour, true)
-        const { width, height } = cv.boundingRect(contour)
-        if (Math.min(width, height) / Math.max(width, height) < 0.65 ||
-            4 * Math.PI * area / perimeter ** 2 < 0.57) continue
+          const perimeter = cv.arcLength(contour, true)
+          const { width, height } = cv.boundingRect(contour)
+          if (Math.min(width, height) / Math.max(width, height) < 0.65 ||
+              4 * Math.PI * area / perimeter ** 2 < 0.57) continue
 
-        const { center, radius } = cv.minEnclosingCircle(contour)
-        if (tiles.some(tile =>
-          radius >= tile.shortSide * 0.025 && radius <= tile.shortSide * 0.19 &&
-          cv.pointPolygonTest(tile.contour, center, true) > radius * 0.65,
-        )) {
-          pips.push({ x: center.x, y: center.y, radius })
+          const { center, radius } = cv.minEnclosingCircle(contour)
+          if (tiles.some(tile =>
+            radius >= tile.shortSide * 0.025 && radius <= tile.shortSide * 0.19 &&
+            cv.pointPolygonTest(tile.contour, center, true) > radius * 0.65,
+          )) {
+            pips.push({ x: center.x, y: center.y, radius })
+          }
+        } finally {
+          contour.delete()
         }
-      } finally {
-        contour.delete()
       }
+    }
+    collectPips(cv.RETR_LIST)
+
+    // The color difference preserves yellow and orange pips even when their brightness
+    // is close to the tile or their shadows merge with nearby marks.
+    const colorDifference = ink.data
+    for (let i = 0; i < colorDifference.length; i++) {
+      const offset = i * 4
+      const r = pixels[offset]
+      const g = pixels[offset + 1]
+      const b = pixels[offset + 2]
+      colorDifference[i] = Math.max(r, g, b) - Math.min(r, g, b)
+    }
+    for (const threshold of [65, 110]) {
+      cv.threshold(ink, pipMask, threshold, 255, cv.THRESH_BINARY)
+      collectPips(cv.RETR_EXTERNAL)
     }
     // Glossy pips can contain small circular highlights. Keep the outer mark.
     const distinctPips: Detection['pips'] = []

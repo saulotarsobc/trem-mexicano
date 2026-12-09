@@ -1,7 +1,26 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type MouseEvent } from 'react'
 import { Camera, Check, RotateCcw } from 'lucide-react'
 import { Modal } from './Modal'
 import { validScore } from './game'
+import type { Detection } from '../../shared/vision'
+
+function paintCapture(context: CanvasRenderingContext2D, frame: ImageData, pips: Detection['pips'], contrast: boolean) {
+  const view = contrast ? new ImageData(new Uint8ClampedArray(frame.data), frame.width, frame.height) : frame
+  if (contrast) {
+    for (let i = 0; i < view.data.length; i += 4) {
+      const minChannel = Math.min(view.data[i], view.data[i + 1], view.data[i + 2])
+      const shade = (minChannel - 55) * 1.65
+      view.data[i] = view.data[i + 1] = view.data[i + 2] = shade
+    }
+  }
+  context.putImageData(view, 0, 0)
+  context.fillStyle = 'rgba(63, 239, 116, 0.48)'
+  for (const { x, y, radius } of pips) {
+    context.beginPath()
+    context.arc(x, y, radius, 0, Math.PI * 2)
+    context.fill()
+  }
+}
 
 export function CameraDialog({ playerName, onClose, onSave }: {
   playerName: string
@@ -10,8 +29,10 @@ export function CameraDialog({ playerName, onClose, onSave }: {
 }) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
+  const captureRef = useRef<{ frame: ImageData; pips: Detection['pips'] } | null>(null)
   const [ready, setReady] = useState(false)
   const [captured, setCaptured] = useState(false)
+  const [contrast, setContrast] = useState(false)
   const [busy, setBusy] = useState(false)
   const [score, setScore] = useState('')
   const [message, setMessage] = useState('')
@@ -97,29 +118,26 @@ export function CameraDialog({ playerName, onClose, onSave }: {
     canvas.width = Math.round(video.videoWidth * scale)
     canvas.height = Math.round(video.videoHeight * scale)
     context.drawImage(video, 0, 0, canvas.width, canvas.height)
+    const frame = context.getImageData(0, 0, canvas.width, canvas.height)
+    captureRef.current = { frame, pips: [] }
+    paintCapture(context, frame, [], contrast)
     setCaptured(true)
     setBusy(true)
-    setScore('')
-    setMessage('Analisando a captura…')
+    setMessage('Contando as bolinhas…')
 
     try {
-      const { width, height, data } = context.getImageData(0, 0, canvas.width, canvas.height)
+      const { width, height, data } = frame
       const { pips, tiles } = await window.vision.detectPips({ width, height, data })
       if (!tiles) {
-        setMessage('Nenhuma peça clara identificada. Ajuste a luz e o fundo ou digite a pontuação.')
+        setMessage('Nenhuma peça identificada. Separe as peças, ajuste a iluminação ou digite a pontuação.')
         return
       }
-      context.strokeStyle = '#51ec83'
-      context.lineWidth = Math.max(2, canvas.width / 450)
-      for (const { x, y, radius } of pips) {
-        context.beginPath()
-        context.arc(x, y, radius + 3, 0, Math.PI * 2)
-        context.stroke()
-      }
+      captureRef.current = { frame, pips }
+      paintCapture(context, frame, pips, contrast)
       setScore(String(pips.length))
       const pointsLabel = pips.length === 1 ? 'ponto' : 'pontos'
       const tilesLabel = tiles === 1 ? 'peça' : 'peças'
-      setMessage(`A câmera sugeriu ${pips.length} ${pointsLabel} em ${tiles} ${tilesLabel}. Confira as marcações e ajuste o total se precisar.`)
+      setMessage(`${pips.length} ${pointsLabel} em ${tiles} ${tilesLabel}. Confira as marcações e ajuste o total se precisar.`)
     } catch (error) {
       console.error('Falha ao analisar a imagem', error)
       setMessage('Não foi possível analisar a captura. Você pode digitar a pontuação.')
@@ -128,9 +146,40 @@ export function CameraDialog({ playerName, onClose, onSave }: {
     }
   }
 
+  function editMark(event: MouseEvent<HTMLCanvasElement>) {
+    const capture = captureRef.current
+    if (!captured || busy || !capture) return
+    const canvas = event.currentTarget
+    const context = canvas.getContext('2d')
+    const bounds = canvas.getBoundingClientRect()
+    if (!context || !bounds.width || !bounds.height) return
+
+    const { frame, pips } = capture
+    const x = (event.clientX - bounds.left) * frame.width / bounds.width
+    const y = (event.clientY - bounds.top) * frame.height / bounds.height
+    let closestIndex = -1
+    let closestDistance = Infinity
+    for (const [index, pip] of pips.entries()) {
+      const distance = Math.hypot(x - pip.x, y - pip.y)
+      if (distance < closestDistance) {
+        closestIndex = index
+        closestDistance = distance
+      }
+    }
+
+    const closest = pips[closestIndex]
+    const updated = closest && closestDistance <= closest.radius
+      ? pips.filter((_, index) => index !== closestIndex)
+      : [...pips, { x, y, radius: closest?.radius ?? Math.max(4, Math.min(frame.width, frame.height) * 0.025) }]
+    captureRef.current = { frame, pips: updated }
+    paintCapture(context, frame, updated, contrast)
+    setScore(String(updated.length))
+    setMessage(`${updated.length} ${updated.length === 1 ? 'ponto marcado' : 'pontos marcados'}.`)
+  }
+
   return (
     <Modal title={`Capturar peças de ${playerName}`} onClose={onClose} wide>
-      <p className="camera-help">Coloque as peças claras separadas sobre um fundo escuro e fosco. Aponte a câmera de cima, com luz uniforme e sem reflexos.</p>
+      <p className="camera-help">Separe as peças sobre uma superfície lisa e aponte a câmera de cima. Use <strong>Contar pontos</strong> para preencher o total automaticamente. Você pode corrigir ou digitar o valor no campo abaixo.</p>
       <div className="camera-toolbar">
         <label>
           Câmera
@@ -152,9 +201,20 @@ export function CameraDialog({ playerName, onClose, onSave }: {
       </div>
       <div className="camera-view">
         <video ref={videoRef} muted playsInline hidden={captured || !ready} />
-        <canvas ref={canvasRef} hidden={!captured} aria-label="Peças capturadas com as bolinhas detectadas destacadas" />
+        <canvas ref={canvasRef} hidden={!captured} aria-label="Peças capturadas com as bolinhas marcadas"
+          aria-describedby={captured && !busy ? 'edit-capture-hint' : undefined}
+          className={captured && !busy ? 'editable-capture' : undefined} onClick={editMark} />
         {!ready && !captured && <div className="camera-placeholder" role="status"><Camera size={28} />{cameraError || 'Conectando à câmera…'}</div>}
       </div>
+      {captured && !busy && <p id="edit-capture-hint" className="camera-help capture-edit-hint">Clique numa bolinha sem marca para adicionar um ponto ou numa marca verde para removê-la.</p>}
+      {captured && <button type="button" className="button button-outline capture-contrast"
+        aria-pressed={contrast} disabled={busy} onClick={() => {
+          const capture = captureRef.current
+          const context = canvasRef.current?.getContext('2d')
+          if (!capture || !context) return
+          setContrast(!contrast)
+          paintCapture(context, capture.frame, capture.pips, !contrast)
+        }}>Realçar contraste</button>}
       {message && <p className="capture-message" role="status">{message}</p>}
       <form onSubmit={event => {
         event.preventDefault()
@@ -170,8 +230,8 @@ export function CameraDialog({ playerName, onClose, onSave }: {
               setCaptured(false)
               setMessage('')
               setScore('')
-            }}><RotateCcw size={17} /> Refazer captura</button>
-          ) : <button type="button" className="button button-outline" disabled={!ready} onClick={() => void capture()}><Camera size={17} /> Capturar</button>}
+            }}><RotateCcw size={17} /> Recontar</button>
+          ) : <button type="button" className="button button-outline" disabled={!ready} onClick={() => void capture()}><Camera size={17} /> Contar pontos</button>}
           <button className="button button-primary" disabled={busy || !validScore(score)}><Check size={17} /> Aplicar pontuação</button>
         </div>
       </form>
