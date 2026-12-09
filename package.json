@@ -2,13 +2,35 @@
   "name": "trem-mexicano",
   "version": "0.1.0",
   "private": true,
+  "description": "Placar e contador de pontos para partidas de Trem Mexicano",
   "type": "module",
   "main": "out/main/index.js",
   "scripts": {
     "dev": "electron-vite dev",
     "typecheck": "tsc --noEmit",
     "build": "npm run typecheck && electron-vite build",
-    "start": "electron-vite preview"
+    "start": "electron-vite preview",
+    "dist:win": "npm run build && electron-builder --win nsis --x64 --publish never"
+  },
+  "build": {
+    "appId": "com.tremmexicano.app",
+    "productName": "Trem Mexicano",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "out/**/*"
+    ],
+    "win": {
+      "artifactName": "${productName} Setup ${version} ${arch}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "installerLanguages": [
+        "pt_BR"
+      ]
+    }
   },
   "dependencies": {
     "@techstark/opencv-js": "^5.0.0-release.1",
@@ -22,6 +44,7 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
     "electron": "^45.6.2",
+    "electron-builder": "^26.18.0",
     "electron-vite": "^6.0.0",
     "typescript": "^7.0.2",
     "vite": "^8.4.2"

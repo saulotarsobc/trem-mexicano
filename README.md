@@ -13,6 +13,8 @@ npm run dev
 
 Para rodar a compilação local, use `npm run build` e depois `npm start`.
 
+No Windows, use `npm run dist:win` para gerar o instalador de 64 bits em `release/`.
+
 ## Usar na mesa
 
 1. Adicione os jogadores antes de fechar a primeira rodada.
