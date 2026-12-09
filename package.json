@@ -1,6 +1,10 @@
 {
   "name": "trem-mexicano",
   "version": "0.1.2",
+  "author": {
+    "name": "Saulo Costa",
+    "email": "saulotarsobc@gmail.com"
+  },
   "private": true,
   "description": "Placar e contador de pontos para partidas de Trem Mexicano",
   "type": "module",
