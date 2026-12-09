@@ -33,6 +33,7 @@ export function CameraDialog({ playerName, onClose, onSave }: {
   const [ready, setReady] = useState(false)
   const [captured, setCaptured] = useState(false)
   const [contrast, setContrast] = useState(false)
+  const [visibleOnly, setVisibleOnly] = useState(false)
   const [busy, setBusy] = useState(false)
   const [score, setScore] = useState('')
   const [message, setMessage] = useState('')
@@ -127,9 +128,9 @@ export function CameraDialog({ playerName, onClose, onSave }: {
 
     try {
       const { width, height, data } = frame
-      const { pips, tiles } = await window.vision.detectPips({ width, height, data })
-      if (!tiles) {
-        setMessage('Nenhuma peça identificada. Separe as peças, ajuste a iluminação ou digite a pontuação.')
+      const { pips, tiles } = await window.vision.detectPips({ width, height, data, visibleOnly })
+      if (!tiles && !pips.length) {
+        setMessage('Nenhum ponto identificado. Separe as peças, ajuste a iluminação ou marque os pontos na imagem.')
         return
       }
       captureRef.current = { frame, pips }
@@ -137,7 +138,9 @@ export function CameraDialog({ playerName, onClose, onSave }: {
       setScore(String(pips.length))
       const pointsLabel = pips.length === 1 ? 'ponto' : 'pontos'
       const tilesLabel = tiles === 1 ? 'peça' : 'peças'
-      setMessage(`${pips.length} ${pointsLabel} em ${tiles} ${tilesLabel}. Confira as marcações e ajuste o total se precisar.`)
+      setMessage(tiles
+        ? `${pips.length} ${pointsLabel} em ${tiles} ${tilesLabel}. Confira as marcações e ajuste o total se precisar.`
+        : `${pips.length} ${pips.length === 1 ? 'ponto visível' : 'pontos visíveis'}. Separe as peças sobrepostas para conferir o total completo.`)
     } catch (error) {
       console.error('Falha ao analisar a imagem', error)
       setMessage('Não foi possível analisar a captura. Você pode digitar a pontuação.')
@@ -199,6 +202,11 @@ export function CameraDialog({ playerName, onClose, onSave }: {
           <RotateCcw size={17} /> Tentar novamente
         </button>}
       </div>
+      <label className="camera-overlap-option">
+        <input type="checkbox" checked={visibleOnly} disabled={captured || busy}
+          onChange={event => setVisibleOnly(event.target.checked)} />
+        Peças sobrepostas (contar pontos visíveis)
+      </label>
       <div className="camera-view">
         <video ref={videoRef} muted playsInline hidden={captured || !ready} />
         <canvas ref={canvasRef} hidden={!captured} aria-label="Peças capturadas com as bolinhas marcadas"

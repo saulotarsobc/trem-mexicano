@@ -4,6 +4,7 @@ export interface Frame {
   width: number
   height: number
   data: Uint8ClampedArray
+  visibleOnly?: boolean
 }
 
 interface Pip {

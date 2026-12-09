@@ -1,7 +1,7 @@
 import { app, BrowserWindow, ipcMain, session } from 'electron'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import runVision from './vision-worker?nodeWorker'
+import { Worker } from 'node:worker_threads'
 import { detectChannel, type Detection, type Frame } from '../shared/vision'
 
 const rendererPath = join(import.meta.dirname, '../renderer/index.html')
@@ -36,7 +36,7 @@ function openWindow() {
 }
 
 function analyzeFrame(frame: Frame): Promise<Detection> {
-  const worker = runVision({ workerData: frame })
+  const worker = new Worker(join(import.meta.dirname, 'vision-worker.js'), { workerData: frame })
   return new Promise<Detection>((resolve, reject) => {
     const timeout = setTimeout(() => reject(new Error('Tempo de análise excedido')), 15000)
     worker.once('message', resolve)
@@ -54,6 +54,7 @@ void app.whenReady().then(() => {
     const sender = event.senderFrame
     if (!sender || sender.parent || !isAppUrl(sender.url) ||
         !frame || ![frame.width, frame.height].every(value => Number.isInteger(value) && value >= 1 && value <= 1280) ||
+        (frame.visibleOnly !== undefined && typeof frame.visibleOnly !== 'boolean') ||
         !(frame.data instanceof Uint8ClampedArray) || frame.data.length !== frame.width * frame.height * 4) {
       throw new Error('Captura inválida')
     }
