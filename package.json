@@ -22,6 +22,7 @@
       "out/**/*"
     ],
     "win": {
+      "icon": "src/renderer/public/icon.png",
       "artifactName": "${productName} Setup ${version} ${arch}.${ext}"
     },
     "nsis": {

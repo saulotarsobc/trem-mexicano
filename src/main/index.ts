@@ -2,6 +2,7 @@ import { app, BrowserWindow, ipcMain, session } from 'electron'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { Worker } from 'node:worker_threads'
+import windowIcon from '../renderer/public/icon.png?asset'
 import { detectChannel, type Detection, type Frame } from '../shared/vision'
 
 const rendererPath = join(import.meta.dirname, '../renderer/index.html')
@@ -20,6 +21,7 @@ function openWindow() {
     minWidth: 680,
     minHeight: 600,
     title: 'Trem Mexicano',
+    icon: windowIcon,
     backgroundColor: '#f5f4ee',
     autoHideMenuBar: true,
     webPreferences: {
@@ -50,6 +52,8 @@ function analyzeFrame(frame: Frame): Promise<Detection> {
 }
 
 void app.whenReady().then(() => {
+  if (process.platform === 'win32') app.setAppUserModelId('com.tremmexicano.app')
+
   ipcMain.handle(detectChannel, (event, frame: Frame) => {
     const sender = event.senderFrame
     if (!sender || sender.parent || !isAppUrl(sender.url) ||
