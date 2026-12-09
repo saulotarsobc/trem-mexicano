@@ -4,6 +4,16 @@ import { Modal } from './Modal'
 import { validScore } from './game'
 import type { Detection } from '../../shared/vision'
 
+const cameraStorageKey = 'trem-mexicano:camera:v1'
+
+function loadCameraId() {
+  try {
+    return localStorage.getItem(cameraStorageKey) ?? ''
+  } catch {
+    return ''
+  }
+}
+
 function paintCapture(context: CanvasRenderingContext2D, frame: ImageData, pips: Detection['pips'], contrast: boolean) {
   const view = contrast ? new ImageData(new Uint8ClampedArray(frame.data), frame.width, frame.height) : frame
   if (contrast) {
@@ -39,7 +49,7 @@ export function CameraDialog({ playerName, onClose, onSave }: {
   const [message, setMessage] = useState('')
   const [cameraError, setCameraError] = useState('')
   const [cameras, setCameras] = useState<MediaDeviceInfo[]>([])
-  const [cameraId, setCameraId] = useState('')
+  const [cameraId, setCameraId] = useState(loadCameraId)
   const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
@@ -187,7 +197,13 @@ export function CameraDialog({ playerName, onClose, onSave }: {
         <label>
           Câmera
           <select value={cameraId} disabled={busy} onChange={event => {
-            setCameraId(event.target.value)
+            const selectedCameraId = event.target.value
+            setCameraId(selectedCameraId)
+            try {
+              localStorage.setItem(cameraStorageKey, selectedCameraId)
+            } catch (error) {
+              console.warn('Não foi possível salvar a preferência de câmera', error)
+            }
             if (captured) setScore('')
             setCaptured(false)
             setMessage('')
