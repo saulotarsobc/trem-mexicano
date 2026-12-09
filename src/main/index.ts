@@ -1,0 +1,81 @@
+import { app, BrowserWindow, ipcMain, session } from 'electron'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import runVision from './vision-worker?nodeWorker'
+import { detectChannel, type Detection, type Frame } from '../shared/vision'
+
+const rendererPath = join(import.meta.dirname, '../renderer/index.html')
+const devUrl = process.env.ELECTRON_RENDERER_URL
+
+function isAppUrl(url: string) {
+  return devUrl && URL.canParse(url)
+    ? new URL(url).origin === new URL(devUrl).origin
+    : url === pathToFileURL(rendererPath).href
+}
+
+function openWindow() {
+  const window = new BrowserWindow({
+    width: 1320,
+    height: 910,
+    minWidth: 680,
+    minHeight: 600,
+    title: 'Trem Mexicano',
+    backgroundColor: '#f5f4ee',
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: join(import.meta.dirname, '../preload/index.cjs'),
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  })
+
+  window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  window.webContents.on('will-navigate', (event) => event.preventDefault())
+  void (devUrl ? window.loadURL(devUrl) : window.loadFile(rendererPath))
+}
+
+function analyzeFrame(frame: Frame): Promise<Detection> {
+  const worker = runVision({ workerData: frame })
+  return new Promise<Detection>((resolve, reject) => {
+    const timeout = setTimeout(() => reject(new Error('Tempo de análise excedido')), 15000)
+    worker.once('message', resolve)
+    worker.once('error', reject)
+    worker.once('exit', () => reject(new Error('Análise encerrada sem resultado')))
+    worker.once('message', () => clearTimeout(timeout))
+    worker.once('exit', () => clearTimeout(timeout))
+  }).finally(() => {
+    void worker.terminate()
+  })
+}
+
+void app.whenReady().then(() => {
+  ipcMain.handle(detectChannel, (event, frame: Frame) => {
+    const sender = event.senderFrame
+    if (!sender || sender.parent || !isAppUrl(sender.url) ||
+        !frame || ![frame.width, frame.height].every(value => Number.isInteger(value) && value >= 1 && value <= 1280) ||
+        !(frame.data instanceof Uint8ClampedArray) || frame.data.length !== frame.width * frame.height * 4) {
+      throw new Error('Captura inválida')
+    }
+    return analyzeFrame(frame)
+  })
+  session.defaultSession.setPermissionCheckHandler((_, permission, origin, details) =>
+    permission === 'media' && details.mediaType === 'video' &&
+    details.isMainFrame && isAppUrl(details.requestingUrl ?? origin),
+  )
+  session.defaultSession.setPermissionRequestHandler((contents, permission, callback, details) => {
+    callback(Boolean(
+      permission === 'media' && details.isMainFrame &&
+      isAppUrl(details.requestingUrl || contents.getURL()) &&
+      'mediaTypes' in details && details.mediaTypes?.length === 1 && details.mediaTypes[0] === 'video',
+    ))
+  })
+  openWindow()
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) openWindow()
+  })
+})
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') app.quit()
+})
