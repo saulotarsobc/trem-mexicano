@@ -38,6 +38,12 @@ export function project(m: ArrayLike<number>, { x, y }: Point): Point {
   }
 }
 
+// Double-twelve patterns usually have a matching pip across the center.
+export function balancedHalf(points: Point[]) {
+  return points.length <= 12 && points.every(p =>
+    points.some(q => Math.hypot(p.x + q.x - side, p.y + q.y - side) < side * 0.22))
+}
+
 // Recompute from the current marks so edits and automatic counts stay in sync.
 export function scoreTiles({ tiles, pips }: Detection) {
   const groups = tiles.map(tile => ({ tile, halves: [Array<Point>(), Array<Point>()] }))
@@ -51,10 +57,7 @@ export function scoreTiles({ tiles, pips }: Detection) {
     }
   }
   return groups.map(({ tile, halves }) => {
-    // Double-twelve patterns usually have a matching pip across the center.
-    // Flag unusual layouts for review without deleting user corrections.
-    const uncertain = tile.uncertain || halves.some(points => points.length > 12 ||
-      points.some(p => !points.some(q => Math.hypot(p.x + q.x - side, p.y + q.y - side) < side * 0.22)))
+    const uncertain = tile.uncertain || halves.some(points => !balancedHalf(points))
     const [left, right] = halves.map(points => points.length)
     return { ...tile, uncertain, left, right, total: left + right }
   })

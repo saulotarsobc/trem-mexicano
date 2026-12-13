@@ -122,3 +122,120 @@ test('separates touching tiles with full-width dividers', async () => {
   }
   assert.deepEqual(scoreTiles(result).map(t => t.total).sort(), [0, 0, 2, 2])
 })
+
+// Two rows on white, viewed obliquely. The edges disappear into one
+// another and the background, leaving only the dividers and colored pips.
+function whiteTable(withPips) {
+  const width = 880, height = 700
+  const data = new Uint8ClampedArray(width * height * 4).fill(255)
+  const hands = [
+    [[1, 1], [0, 1], [0, 2], [0, 3], [4, 0], [5, 0], [6, 6]],
+    [[6, 5], [5, 5], [3, 5], [6, 2], [5, 2], [3, 2], [4, 2]],
+  ]
+  for (let i = 0; i < width * height; i++) {
+    const x = (i % width - width / 2) / 80
+    const y = (Math.floor(i / width) - height / 2) / 80
+    const u = 0.8 * x + 0.9 * y + 3.5
+    const v = -0.6 * x + 0.8 * y + 2
+    if (u < 0 || u >= 7 || v < 0 || v >= 4) continue
+    const count = hands[Math.floor(v / 2)][Math.floor(u)][Math.floor(v) % 2]
+    const a = u % 1 - 0.5, b = v % 1 - 0.5
+    if (Math.abs(a) < 0.4 && Math.abs(v % 2 - 1) < 0.04) {
+      data.fill(25, i * 4, i * 4 + 3)
+    }
+    if (!withPips) continue
+    const corner = (count >= 4 || (count >= 2 && a * b > 0)) &&
+      Math.hypot(Math.abs(a) - 0.29, Math.abs(b) - 0.29) < 0.1
+    const middle = count === 6 ? Math.hypot(Math.abs(a) - 0.29, b) < 0.1
+      : count % 2 && Math.hypot(a, b) < 0.1
+    if (corner || middle) data.set(count === 6 ? [239, 170, 10] : [10, 57, 98], i * 4)
+  }
+  return { width, height, data }
+}
+
+test('recovers 14 touching dominoes and counts each pip once on a white table', async () => {
+  const result = await detect(whiteTable(true))
+  const scores = scoreTiles(result)
+  assert.equal(result.pips.length, 84)
+  assert.equal(scores.length, 14)
+  assert.deepEqual(scores.map(t => t.total).sort((a, b) => a - b), [1, 2, 2, 3, 4, 5, 5, 6, 7, 8, 8, 10, 11, 12])
+  assert.ok(scores.every(t => t.uncertain))
+})
+
+test('parallel strokes without pips or outlines are not blank tiles', async () => {
+  assert.deepEqual(await detect(whiteTable(false)), { tiles: [], pips: [] })
+})
+
+function glossyDoubles() {
+  const width = 920, height = 500
+  const data = new Uint8ClampedArray(width * height * 4).fill(255)
+  for (let i = 0; i < width * height; i++) {
+    const x = i % width, y = Math.floor(i / width) - height / 2
+    const column = Math.round((x - 160) / 300)
+    const dx = x - 160 - column * 300
+    const corner = 36 + column * 15
+    if (Math.hypot(Math.max(0, Math.abs(dx) - 110 + corner), Math.max(0, Math.abs(y) - 220 + corner)) > corner) continue
+    let value = Math.abs(dx) < 96 && Math.abs(y) < 10 ? 12 : 210
+    // A 3x3 grid with two gaps for seven, one for eight, none for nine.
+    for (const u of [-63, 0, 63]) {
+      for (const v of [-60, 0, 60]) {
+        if (u === 0 && (column === 0 && v !== 0 || column === 1 && v === 0)) continue
+        const a = dx - u, b = Math.abs(y) - 110 - v
+        if (Math.hypot(a, b) > 26) continue
+        value = Math.hypot(a - 9, b - 8) < 5 || Math.hypot(a + 9, b - 8) < 4 ? 195 : 25
+      }
+    }
+    data.fill(value, i * 4, i * 4 + 3)
+  }
+  const frame = { width, height, data }
+  blur(frame)
+  return frame
+}
+
+test('reads double seven, eight and nine with rounded corners and glossy pips', async () => {
+  const result = await detect(glossyDoubles())
+  const scores = scoreTiles(result).sort((a, b) => a.center.x - b.center.x)
+  assert.deepEqual(scores.map(t => [t.left, t.right]), [[7, 7], [8, 8], [9, 9]])
+  assert.equal(result.pips.length, 48)
+})
+
+// No face outline or neighboring divider. Only the bar and pips contrast
+// with the background. Work in tile coordinates so orientation can vary.
+function singleDivider(angle, marks) {
+  const width = 480, height = 480
+  const data = new Uint8ClampedArray(width * height * 4).fill(255)
+  const cos = Math.cos(angle), sin = Math.sin(angle)
+  for (let i = 0; i < width * height; i++) {
+    const dx = i % width - 240, dy = Math.floor(i / width) - 240
+    const x = dx * cos + dy * sin, y = dy * cos - dx * sin
+    if (Math.abs(x) < 6 && Math.abs(y) < 75) data.fill(32, i * 4, i * 4 + 3)
+    for (const [mx, my] of marks) {
+      if ((x - mx) ** 2 + (y - my) ** 2 < 13 ** 2) {
+        data.set(x < 0 ? [225, 123, 5] : [57, 70, 84], i * 4)
+      }
+    }
+  }
+  const frame = { width, height, data }
+  blur(frame)
+  return frame
+}
+
+for (const angle of [-0.24, 1.38]) {
+  test(`recognizes a lone 6–12 with no visible outline at angle ${angle}`, async () => {
+    const marks = []
+    for (const x of [-145, -90, -35]) {
+      for (const y of [-54, 54]) marks.push([x, y])
+    }
+    for (const x of [33, 71, 109, 147]) {
+      for (const y of [-54, 0, 54]) marks.push([x, y])
+    }
+    const result = await detect(singleDivider(angle, marks))
+    assert.equal(result.pips.length, 18)
+    assert.deepEqual(scoreTiles(result).map(t => [t.left, t.right, t.uncertain]), [[6, 12, true]])
+  })
+}
+
+test('rejects an isolated stroke and off-center dots', async () => {
+  const frame = singleDivider(0, [[-45, 38], [145, -38]])
+  assert.deepEqual(await detect(frame), { tiles: [], pips: [] })
+})

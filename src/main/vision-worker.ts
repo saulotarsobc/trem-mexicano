@@ -1,4 +1,4 @@
-import { readTiles } from './tiles.ts'
+import { insideHalf, readTiles } from './tiles.ts'
 import { parentPort, workerData } from 'node:worker_threads'
 import { side, type Detection, type Frame } from '../shared/vision.ts'
 
@@ -11,16 +11,19 @@ const directions = Array.from({ length: 24 }, (_, i) => {
 
 function hasPipAppearance(frame: Frame, x: number, y: number, radius: number) {
   const { width, height, data } = frame
-  const margin = radius * 1.4
-  if (x < margin || y < margin || x + margin >= width - 0.5 || y + margin >= height - 0.5) return false
+  if (x < radius || y < radius || x + radius >= width || y + radius >= height) return false
 
   const low = (i: number) => Math.min(data[i], data[i + 1], data[i + 2])
   const high = (i: number) => Math.max(data[i], data[i + 1], data[i + 2])
   let matchingEdges = 0
   for (const { dx, dy } of directions) {
+    // A rectified tile can end just beyond the ink. Skip rays that would
+    // sample outside the face, without discarding the entire pip.
+    const ox = x + dx * radius * 1.4, oy = y + dy * radius * 1.4
+    if (ox < 0 || oy < 0 || ox >= width - 0.5 || oy >= height - 0.5) continue
     const offset = (scale: number) =>
       (Math.round(y + dy * radius * scale) * width + Math.round(x + dx * radius * scale)) * 4
-    const outer = offset(1.4)
+    const outer = (Math.round(oy) * width + Math.round(ox)) * 4
     const face = low(outer)
     if (face < 135 || high(outer) - face > 45) continue
 
@@ -43,12 +46,6 @@ async function detectPips(image: Frame): Promise<Detection> {
   const cv = await (module.default as OpenCv | Promise<OpenCv>)
   if (image.visibleOnly) return { tiles: [], pips: readPips(cv, image) }
   return readTiles(cv, image, face => readPips(cv, face))
-}
-
-function insideHalf(x: number, y: number, radius: number) {
-  const margin = Math.max(side * 0.065, radius * 1.1)
-  return radius >= side * 0.025 && radius <= side * 0.16 &&
-    Math.min(x, side * 2 - x, Math.abs(side - x), y, side - y) > margin
 }
 
 function readPips(cv: OpenCv, image: Frame) {
@@ -100,7 +97,11 @@ function readPips(cv: OpenCv, image: Frame) {
     collectPips(cv.RETR_LIST)
     // A wider neighborhood uses the tile around a larger pip as the reference,
     // instead of letting bright reflections inside the pip set its threshold.
-    const widerWindow = Math.max(31, Math.round(Math.min(image.width, image.height) * 0.16) | 1)
+    // On a normalized face a pip can span 32% of a half. A window of
+    // half the side reaches the light surface even for those large pips.
+    const widerWindow = visibleOnly
+      ? Math.max(31, Math.round(Math.min(image.width, image.height) * 0.16) | 1)
+      : (side / 2) | 1
     if (widerWindow > windowSize) {
       cv.adaptiveThreshold(ink, pipMask, 255, cv.ADAPTIVE_THRESH_GAUSSIAN_C, cv.THRESH_BINARY_INV, widerWindow, 15)
       collectPips(cv.RETR_EXTERNAL)

@@ -29,7 +29,9 @@ A análise da imagem roda no computador. A partida atual é salva localmente, in
 
 ## Conferir a leitura da câmera
 
-O modo normal procura peças de face clara, corrige a perspectiva e conta os pontos dentro de cada metade. Confira se cada peça ganhou um contorno e se o número no centro corresponde à soma dos dois lados. O contorno amarelo pede revisão por causa do formato da peça ou da distribuição dos pontos. O verde indica que essas verificações passaram.
+O modo normal procura peças de face clara, corrige a perspectiva e conta os pontos dentro de cada metade. Se a borda se confundir com a mesa, o app usa a barra central e a distribuição das bolinhas para estimar o contorno, inclusive em peças isoladas.
+
+Confira se cada peça ganhou um contorno e se o número no centro corresponde à soma dos dois lados. O amarelo indica uma borda estimada ou uma dúvida sobre o formato ou a distribuição dos pontos. O verde indica que essas verificações passaram.
 
 Clique em uma bolinha para adicionar ou remover a marca. A pontuação da peça e o total são atualizados juntos. Marcas manuais fora dos contornos entram apenas no total. Se faltarem peças, tente deixar um pequeno espaço entre elas e use **Recontar**.
 
