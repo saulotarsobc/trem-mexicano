@@ -1,10 +1,13 @@
-import { useEffect, useState, type FormEvent } from 'react'
-import { Camera, ChartNoAxesCombined, Check, CircleHelp, CircleSlash, Crown, Flag, Info, Maximize, Minimize, Plus, RotateCcw, Trophy, UserMinus, UserPlus, Users } from 'lucide-react'
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
+import { Camera, ChartNoAxesCombined, Check, CircleHelp, CircleSlash, Crown, Flag, Info, Maximize, Minimize, Plus, RotateCcw, Smartphone, Trophy, UserMinus, UserPlus, Users } from 'lucide-react'
 import { CameraDialog } from './CameraDialog'
+import { applyCommand, roundStatus, type GameCommand, type GameState } from '../../shared/remote'
+import type { Snapshot } from '../../shared/phone'
+import { PhoneDialog } from './PhoneDialog'
 import { Modal } from './Modal'
 import { ScoreChart } from './ScoreChart'
 import { Dominoes, Poster, RoundTrack, WinnerCup, playerColor } from './TableArt'
-import { emptyGame, getStandings, loadGame, roundLimit, saveGame, validScore, type Player } from './game'
+import { getStandings, loadGame, roundLimit, saveGame, validScore, type Player } from './game'
 
 const playerList = new Intl.ListFormat('pt-BR', { type: 'conjunction' })
 
@@ -22,11 +25,13 @@ function FullScreenButton() {
 }
 
 export function App() {
-  const [game, setGame] = useState(loadGame)
+  const [state, setState] = useState<Snapshot>(() => ({ game: loadGame(), showChart: false, revision: crypto.randomUUID() }))
+  const { game, showChart } = state
+  const latest = useRef(state)
   const [adding, setAdding] = useState(false)
   const [resetting, setResetting] = useState(false)
-  const [showChart, setShowChart] = useState(false)
   const [showHelp, setShowHelp] = useState(false)
+  const [phone, setPhone] = useState<'off' | 'waiting' | 'active' | 'settings'>('off')
   const [name, setName] = useState('')
   const [cameraPlayer, setCameraPlayer] = useState<Player>()
   const [withdrawalPlayer, setWithdrawalPlayer] = useState<Player>()
@@ -35,16 +40,10 @@ export function App() {
 
   const standings = getStandings(game)
   const standingsByPlayer = new Map(standings.map(player => [player.id, player]))
-  const activePlayers = game.players.filter(player => !player.withdrawn)
+  const { activePlayers, allRoundsClosed, wonByWithdrawal, finished, roundNumber, pendingPlayers,
+    filled, complete, canReopen } = roundStatus(game)
   const colors = new Map(game.players.map((player, index) => [player.id, playerColor(index)]))
   const displayedPlayers = [...activePlayers, ...game.players.filter(player => player.withdrawn)]
-  const allRoundsClosed = game.rounds.length >= roundLimit
-  const wonByWithdrawal = !allRoundsClosed && game.players.length > 1 && activePlayers.length === 1
-  const finished = allRoundsClosed || wonByWithdrawal
-  const roundNumber = Math.min(roundLimit, game.rounds.length + 1)
-  const pendingPlayers = activePlayers.filter(player => !validScore(game.draft[player.id]))
-  const filled = activePlayers.length - pendingPlayers.length
-  const complete = !finished && game.players.length >= 2 && filled > 0 && filled === activePlayers.length
   const partial = filled > 0 && !complete
   const leaders = standings.filter(player => player.position === 1)
   const [first, second] = standings.filter(player => !player.withdrawn)
@@ -62,8 +61,7 @@ export function App() {
   const finalRoundStatus = complete
     ? 'Todos os pontos da última rodada foram lançados. Encerre a partida para ver o resultado.'
     : `Para encerrar, lance os pontos de ${playerList.format(pendingPlayers.map(player => player.name))} na rodada ${roundLimit}.`
-  const canReopen = !wonByWithdrawal && game.rounds.length > 0 && !Object.values(game.draft).some(Boolean)
-  const duplicate = game.players.some(player => player.name.toLocaleLowerCase('pt-BR') === name.trim().toLocaleLowerCase('pt-BR'))
+  const duplicate = game.players.some(player => player.name.normalize().toLocaleLowerCase('pt-BR') === name.trim().normalize().toLocaleLowerCase('pt-BR'))
 
   useEffect(() => {
     try {
@@ -74,64 +72,60 @@ export function App() {
     }
   }, [game])
 
+  // Serialize PC edits and phone commands even when two messages arrive before React renders.
+  function commit(next: GameState, message = '') {
+    latest.current = { ...next, revision: crypto.randomUUID() }
+    setState(latest.current)
+    setSaved(message)
+    return latest.current
+  }
+
+  function run(command: GameCommand) {
+    const previous = latest.current
+    const message = command.type === 'close' ? `Rodada ${previous.game.rounds.length + 1} registrada.`
+      : command.type === 'reopen' ? `Rodada ${previous.game.rounds.length} reaberta.` : ''
+    return commit(applyCommand(previous, command), message)
+  }
+
+  useLayoutEffect(() => window.phone?.onGame(request => {
+    setPhone(mode => mode === 'waiting' ? 'active' : mode)
+    const state = latest.current
+    if (!request) return { state }
+    if (request.revision !== state.revision) {
+      return { state, error: 'O placar mudou. Confira os dados da rodada antes de confirmar de novo.' }
+    }
+    if (adding || resetting || withdrawalPlayer || cameraPlayer) {
+      return { state, error: 'Há uma edição aberta no computador. Termine a edição antes de continuar.' }
+    }
+    try {
+      const updated = run(request.command)
+      if (request.command.type === 'chart') {
+        requestAnimationFrame(() => {
+          if (updated.showChart) document.getElementById('chart-heading')?.scrollIntoView({ block: 'start' })
+          else window.scrollTo(0, 0)
+        })
+      }
+      return { state: updated }
+    } catch (error) {
+      return { state, error: error instanceof Error ? error.message : 'Comando inválido.' }
+    }
+  }))
+
   function addPlayer(event: FormEvent) {
     event.preventDefault()
-    const cleanName = name.trim()
-    if (!cleanName || duplicate) return
-    setGame(current => ({
-      ...current,
-      players: [...current.players, { id: crypto.randomUUID(), name: cleanName }],
-    }))
+    if (!name.trim() || duplicate || /\p{Cc}/u.test(name)) return
+    run({ type: 'add', name })
     setAdding(false)
   }
 
   function updateScore(id: string, score: string) {
-    setSaved('')
-    setGame(current => ({ ...current, draft: { ...current.draft, [id]: score } }))
-  }
-
-  function toggleWithdrawal(id: string) {
-    setGame(current => ({
-      ...current,
-      players: current.players.map(player => player.id === id ? { ...player, withdrawn: !player.withdrawn } : player),
-    }))
-    setSaved('')
-  }
-
-  function closeRound() {
-    if (!complete || finished) return
-    setGame(current => current.rounds.length >= roundLimit ? current : ({
-      ...current,
-      rounds: [...current.rounds, {
-        scores: Object.fromEntries(Object.entries(current.draft)
-          .filter(([, score]) => validScore(score))
-          .map(([id, score]) => [id, Number(score)])),
-      }],
-      draft: {},
-    }))
-    setSaved(`Rodada ${roundNumber} registrada.`)
-  }
-
-  function reopenRound() {
-    setGame(current => {
-      const lastRound = current.rounds.at(-1)
-      if (!lastRound || Object.values(current.draft).some(Boolean)) return current
-      return {
-        ...current,
-        rounds: current.rounds.slice(0, -1),
-        draft: Object.fromEntries(Object.entries(lastRound.scores).map(([id, points]) => [id, String(points)])),
-      }
-    })
-    setSaved(`Rodada ${game.rounds.length} reaberta.`)
+    // The PC input keeps partial or invalid text visible until it is corrected.
+    const { game, showChart } = latest.current
+    commit({ showChart, game: { ...game, draft: { ...game.draft, [id]: score } } })
   }
 
   function startNewGame(keepPlayers: boolean) {
-    setGame(current => keepPlayers ? {
-      ...emptyGame,
-      players: current.players.map(({ id, name }) => ({ id, name })),
-    } : emptyGame)
-    setSaved('')
-    setShowChart(false)
+    run({ type: 'reset', keepPlayers })
     setResetting(false)
   }
 
@@ -175,9 +169,13 @@ export function App() {
         <header className="page-heading">
           <h1><Trophy aria-hidden="true" /> Placar da mesa</h1>
           <div className="heading-actions">
+            {window.phone && <button className="button button-outline" aria-pressed={phone !== 'off'}
+              onClick={() => setPhone(phone === 'off' ? 'waiting' : 'settings')}>
+              <Smartphone /> {phone === 'off' ? 'Conectar celular' : 'Celular ativo'}
+            </button>}
             {hasPlayers && (
               <>
-                <button className="button button-outline" aria-pressed={showChart} onClick={() => setShowChart(value => !value)}>
+                <button className="button button-outline" aria-pressed={showChart} onClick={() => run({ type: 'chart', show: !showChart })}>
                   <ChartNoAxesCombined size={18} /> {showChart ? 'Ocultar gráfico' : 'Mostrar gráfico'}
                 </button>
                 <button className="button button-outline" onClick={() => setResetting(true)}><Flag size={17} /> Nova partida</button>
@@ -245,7 +243,7 @@ export function App() {
                               <button className="icon-button" aria-label={`Usar câmera para ${player.name}`} title={`Usar câmera para ${player.name}`} onClick={() => setCameraPlayer(player)}><Camera size={17} /></button>
                             </>}
                             {(!finished || player.withdrawn) && <button type="button" className="icon-button withdrawal-button" aria-label={withdrawalLabel} title={withdrawalLabel} onClick={() => {
-                              if (player.withdrawn) toggleWithdrawal(player.id)
+                              if (player.withdrawn) run({ type: 'withdraw', id: player.id, withdrawn: false })
                               else setWithdrawalPlayer(player)
                             }}>{player.withdrawn ? <UserPlus size={17} /> : <UserMinus size={17} />}</button>}
                           </div>
@@ -264,8 +262,8 @@ export function App() {
                   : saved || (activePlayers.length === 0 ? 'Reative um jogador para continuar.' : game.players.length < 2 ? 'Adicione mais um jogador.' : 'Menor total em primeiro. Mais rodadas zeradas no desempate.')}
               </p>
               <div className="heading-actions">
-                {canReopen && <button className="button button-outline" onClick={reopenRound}><RotateCcw size={15} /> Reabrir última rodada</button>}
-                {!finished && <button className="button button-primary" aria-describedby="round-status" disabled={!complete} onClick={closeRound}><Check size={16} /> {finalRoundInProgress ? 'Encerrar partida' : 'Fechar rodada'}</button>}
+                {canReopen && <button className="button button-outline" onClick={() => run({ type: 'reopen' })}><RotateCcw size={15} /> Reabrir última rodada</button>}
+                {!finished && <button className="button button-primary" aria-describedby="round-status" disabled={!complete} onClick={() => run({ type: 'close' })}><Check size={16} /> {finalRoundInProgress ? 'Encerrar partida' : 'Fechar rodada'}</button>}
               </div>
             </div>
           </>
@@ -278,6 +276,7 @@ export function App() {
           <ul className="help-list">
             <li><Users />Adicione todos os jogadores antes de fechar a primeira rodada.</li>
             <li><Camera />Digite a soma das bolinhas das peças restantes ou use a câmera para contar. Quem ficou sem peças marca zero.</li>
+            <li><Smartphone />Use Conectar celular para controlar a partida pelo QR Code. Em Celular ativo, encerre a conexão quando terminar.</li>
             <li><Check />Feche a rodada depois de registrar os pontos de todos. Você pode reabri-la antes de lançar os próximos pontos.</li>
             <li><Trophy />Depois de {roundLimit} rodadas, vence quem tiver o menor total. Em caso de empate, leva vantagem quem zerou mais rodadas.</li>
           </ul>
@@ -293,7 +292,7 @@ export function App() {
           <div className="dialog-actions">
             <button type="button" className="button button-outline" autoFocus onClick={() => setWithdrawalPlayer(undefined)}>Cancelar</button>
             <button type="button" className="button button-primary" onClick={() => {
-              toggleWithdrawal(withdrawalPlayer.id)
+              run({ type: 'withdraw', id: withdrawalPlayer.id, withdrawn: true })
               setWithdrawalPlayer(undefined)
             }}>Confirmar desistência</button>
           </div>
@@ -315,7 +314,7 @@ export function App() {
         <Modal title="Adicionar jogador" onClose={() => setAdding(false)}>
           <form onSubmit={addPlayer} className="player-form">
             <label htmlFor="player-name">Nome do jogador</label>
-            <input id="player-name" autoFocus value={name} maxLength={40} onChange={event => setName(event.target.value)} placeholder="Ex.: Marina" />
+            <input id="player-name" autoFocus value={name} maxLength={40} onChange={event => setName(event.target.value.replace(/\p{Cc}/gu, ''))} placeholder="Ex.: Marina" />
             {duplicate && <p className="field-error">Já existe um jogador com esse nome.</p>}
             <div className="dialog-actions">
               <button type="button" className="button button-outline" onClick={() => setAdding(false)}>Cancelar</button>
@@ -325,6 +324,8 @@ export function App() {
         </Modal>
       )}
 
+      {phone !== 'off' && <PhoneDialog mode={phone} onClose={() => setPhone(phone === 'settings' ? 'active' : 'off')}
+        onStop={() => setPhone('off')} onSwitch={() => setPhone('waiting')} />}
       {cameraPlayer && (
         <CameraDialog
           playerName={cameraPlayer.name}

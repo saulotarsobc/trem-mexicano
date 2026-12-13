@@ -1,5 +1,7 @@
 import { insideHalf, readTiles } from './tiles.ts'
 import { parentPort, workerData } from 'node:worker_threads'
+import jpeg from 'jpeg-js'
+import type { Photo } from '../shared/phone.ts'
 import { side, type Detection, type Frame } from '../shared/vision.ts'
 
 type OpenCv = typeof import('@techstark/opencv-js')
@@ -134,4 +136,22 @@ function readPips(cv: OpenCv, image: Frame) {
   }
 }
 
-parentPort!.postMessage(await detectPips(workerData))
+function decodePhoto({ jpeg: bytes, visibleOnly }: Photo): Frame | null {
+  try {
+    const { data, width, height } = jpeg.decode(bytes, {
+      useTArray: true, maxResolutionInMP: 1.64, maxMemoryUsageInMB: 64, tolerantDecoding: false,
+    })
+    if (width < 1 || height < 1 || width > 1280 || height > 1280) return null
+    return { data: new Uint8ClampedArray(data.buffer), width, height, visibleOnly }
+  } catch {
+    return null
+  }
+}
+
+if ('jpeg' in workerData) {
+  const frame = decodePhoto(workerData)
+  if (!frame) parentPort!.postMessage(null)
+  else parentPort!.postMessage({ frame, detection: await detectPips(frame) }, [frame.data.buffer as ArrayBuffer])
+} else {
+  parentPort!.postMessage(await detectPips(workerData))
+}

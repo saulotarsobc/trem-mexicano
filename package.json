@@ -10,12 +10,13 @@
   "type": "module",
   "main": "out/main/index.js",
   "scripts": {
-    "dev": "electron-vite dev",
-    "test": "node --test tests/vision.test.mjs",
+    "dev": "npm run build:phone && electron-vite dev",
+    "test": "npm run build:phone && node --test tests/*.test.mjs",
     "typecheck": "tsc --noEmit",
-    "build": "npm run typecheck && electron-vite build",
+    "build": "npm run typecheck && npm run build:phone && electron-vite build",
     "start": "electron-vite preview",
-    "dist:win": "npm run build && electron-builder --win nsis --x64 --publish never"
+    "dist:win": "npm run build && electron-builder --win nsis --x64 --publish never",
+    "build:phone": "vite build src/phone"
   },
   "build": {
     "appId": "com.tremmexicano.app",
@@ -42,7 +43,9 @@
     "@fontsource-variable/nunito": "^5.3.1",
     "@fontsource/alfa-slab-one": "^5.3.1",
     "@techstark/opencv-js": "^5.0.0-release.1",
+    "jpeg-js": "^0.4.4",
     "lucide-react": "^1.89.0",
+    "qrcode.react": "^4.2.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

@@ -322,6 +322,11 @@ span.zero-score, .leader { display: inline-flex; align-items: center; justify-co
 .capture-contrast { margin-top: 0.5625rem; }
 .camera-fields { margin-top: 0.8125rem; width: 9.0625rem; }
 .camera-fields + .field-error { margin-top: 0.375rem; }
+.phone-connect { display: flex; align-items: center; flex-wrap: wrap; gap: 1rem; }
+.phone-connect > svg { width: min(15.5rem, 100%); height: auto; margin: auto; }
+.phone-connect > div { display: grid; flex: 1 1 18rem; min-width: 0; gap: .875rem; }
+.phone-connect .camera-toolbar { margin-top: 0; }
+.phone-connect .button { justify-self: start; }
 
 @container (max-width: 940px) {
   th.past-round span { display: none; }
