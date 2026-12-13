@@ -123,6 +123,41 @@ test('separates touching tiles with full-width dividers', async () => {
   assert.deepEqual(scoreTiles(result).map(t => t.total).sort(), [0, 0, 2, 2])
 })
 
+test('reads twelve glossy gray pips opposite three red ones, including after rotation', async () => {
+  const width = 560, height = 440
+  const data = new Uint8ClampedArray(width * height * 4)
+  for (let i = 0; i < width * height; i++) {
+    const x = i % width - width / 2, y = Math.floor(i / width) - height / 2
+    const face = Math.hypot(Math.max(0, Math.abs(x) - 198), Math.max(0, Math.abs(y) - 82)) <= 32
+    let color = face ? [212, 210, 207] : [42, 46, 55]
+    if (Math.abs(x) < 10 && Math.abs(y) < 92) color = [32, 38, 58]
+    for (const cx of [-187, -140, -93, -46]) {
+      for (const cy of [-72, 0, 72]) {
+        const radius = Math.hypot(x - cx, y - cy)
+        if (radius > 19) continue
+        const gray = Math.hypot(x - cx + 4, y - cy - 5) < 2 ? 215 : 155 - 43 * (radius / 19) ** 3
+        color = [gray, gray + 1, gray + 6]
+      }
+    }
+    for (const delta of [-58, 0, 58]) {
+      if (Math.hypot(x - 114 - delta, y - delta) < 25) color = [144, 48, 55]
+    }
+    data.set([...color, 255], 4 * i)
+  }
+  blur({ width, data })
+  const rotated = new Uint8ClampedArray(data.length)
+  for (let i = 0; i < width * height; i++) {
+    const target = (i % width) * height + height - 1 - Math.floor(i / width)
+    rotated.set(data.subarray(i * 4, i * 4 + 4), target * 4)
+  }
+  for (const frame of [{ width, height, data }, { width: height, height: width, data: rotated }]) {
+    const result = await detect(frame)
+    assert.deepEqual(scoreTiles(result).map(t => [t.left, t.right].sort((a, b) => a - b)), [[3, 12]])
+    assert.equal(result.pips.length, 15)
+  }
+  assert.equal((await detect({ width, height, data, visibleOnly: true })).pips.length, 15)
+})
+
 // Two rows on white, viewed obliquely. The edges disappear into one
 // another and the background, leaving only the dividers and colored pips.
 function whiteTable(withPips) {

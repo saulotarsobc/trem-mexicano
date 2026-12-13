@@ -18,6 +18,8 @@ function hasPipAppearance(frame: Frame, x: number, y: number, radius: number) {
   const low = (i: number) => Math.min(data[i], data[i + 1], data[i + 2])
   const high = (i: number) => Math.max(data[i], data[i + 1], data[i + 2])
   let matchingEdges = 0
+  let rimEdges = 0
+  let shadedEdges = 0
   for (const { dx, dy } of directions) {
     // A rectified tile can end just beyond the ink. Skip rays that would
     // sample outside the face, without discarding the entire pip.
@@ -29,18 +31,27 @@ function hasPipAppearance(frame: Frame, x: number, y: number, radius: number) {
     const face = low(outer)
     if (face < 135 || high(outer) - face > 45) continue
 
-    // Colored pips can be bright. Neutral ink should be much darker than the face.
     const inner = offset(0.55)
     const ink = low(inner)
     const contrast = face - ink
+    // A glossy gray pip can be bright in the middle. Look for a darker rim
+    // followed by a sharp rise to the face. Flat gray spots lack this shading.
+    const rim = Math.min(low(offset(0.8)), low(offset(0.9)), low(offset(1)))
+    const outside = low(offset(1.22))
+    if (face - rim >= 44 && outside - rim >= (face - rim) * 0.6) {
+      rimEdges++
+      if (ink - rim >= 8) shadedEdges++
+    }
+
+    // Keep the stronger contrast requirement for plain neutral marks.
     if (contrast < 34 || (high(inner) - ink < 50 && ink > face * 0.57)) continue
 
     // A real rim has a sharp transition at a consistent radius. Shadows fade
     // gradually and the gap between rounded corners narrows along the diagonals.
-    const rise = low(offset(1.22)) - low(offset(0.78))
+    const rise = outside - low(offset(0.78))
     if (rise >= contrast * 0.6) matchingEdges++
   }
-  return matchingEdges >= 14
+  return matchingEdges >= 14 || (rimEdges >= 16 && shadedEdges >= 8)
 }
 
 async function detectPips(image: Frame): Promise<Detection> {
@@ -108,6 +119,11 @@ function readPips(cv: OpenCv, image: Frame) {
       cv.adaptiveThreshold(ink, pipMask, 255, cv.ADAPTIVE_THRESH_GAUSSIAN_C, cv.THRESH_BINARY_INV, widerWindow, 15)
       collectPips(cv.RETR_EXTERNAL)
     }
+
+    // Give the light space around closely packed gray pips more weight than
+    // Gaussian thresholding does, so their faint contours stay closed.
+    cv.adaptiveThreshold(ink, pipMask, 255, cv.ADAPTIVE_THRESH_MEAN_C, cv.THRESH_BINARY_INV, windowSize, 10)
+    collectPips(cv.RETR_LIST)
 
     // The color difference preserves yellow and orange pips even when their brightness
     // is close to the tile or their shadows merge with nearby marks.
