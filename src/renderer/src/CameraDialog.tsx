@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type MouseEvent } from 'react'
 import { Camera, Check, RotateCcw } from 'lucide-react'
 import { Modal } from './Modal'
 import { validScore } from './game'
-import type { Detection } from '../../shared/vision'
+import { scoreTiles, type Detection } from '../../shared/vision'
 
 const cameraStorageKey = 'trem-mexicano:camera:v1'
 
@@ -14,7 +14,7 @@ function loadCameraId() {
   }
 }
 
-function paintCapture(context: CanvasRenderingContext2D, frame: ImageData, pips: Detection['pips'], contrast: boolean) {
+function paintCapture(context: CanvasRenderingContext2D, frame: ImageData, detection: Detection, contrast: boolean) {
   const view = contrast ? new ImageData(new Uint8ClampedArray(frame.data), frame.width, frame.height) : frame
   if (contrast) {
     for (let i = 0; i < view.data.length; i += 4) {
@@ -25,11 +25,52 @@ function paintCapture(context: CanvasRenderingContext2D, frame: ImageData, pips:
   }
   context.putImageData(view, 0, 0)
   context.fillStyle = 'rgba(63, 239, 116, 0.48)'
-  for (const { x, y, radius } of pips) {
+  for (const { x, y, radius } of detection.pips) {
     context.beginPath()
     context.arc(x, y, radius, 0, Math.PI * 2)
     context.fill()
   }
+  context.save()
+  context.lineJoin = 'round'
+  context.textAlign = 'center'
+  context.textBaseline = 'middle'
+  const scores = scoreTiles(detection)
+  for (const { corners, center, total, uncertain } of scores) {
+    const color = uncertain ? '#ffcf52' : '#57ef99'
+    const [a, , , d] = corners
+    const size = Math.min(Math.hypot(a.x - d.x, a.y - d.y) * 0.29, Math.max(16, frame.width * 0.022))
+    context.beginPath()
+    context.moveTo(a.x, a.y)
+    for (const corner of corners.slice(1)) context.lineTo(corner.x, corner.y)
+    context.closePath()
+    const thickness = Math.max(1.5, frame.width / 400)
+    context.lineWidth = thickness * 1.8
+    context.strokeStyle = '#102e25'
+    context.stroke()
+    context.lineWidth = thickness
+    context.strokeStyle = color
+    context.stroke()
+
+    context.beginPath()
+    context.arc(center.x, center.y, size * 0.79, 0, Math.PI * 2)
+    context.fillStyle = '#102e25'
+    context.fill()
+    context.stroke()
+    context.font = `bold ${size}px "Segoe UI", sans-serif`
+    context.fillStyle = color
+    context.fillText(String(total), center.x, center.y + size * 0.05)
+  }
+  context.restore()
+  return scores
+}
+
+function describeCapture(scores: ReturnType<typeof scoreTiles>, count: number) {
+  const points = `${count} ${count === 1 ? 'ponto' : 'pontos'}`
+  if (!scores.length) return `${points} na imagem. Confira as marcações antes de aplicar.`
+  const extra = count - scores.reduce((sum, tile) => sum + tile.total, 0)
+  const review = scores.some(tile => tile.uncertain) ? ' Confira as peças em amarelo.' : ''
+  const outside = extra ? ` Marcas fora dos contornos incluídas no total: ${extra}.` : ''
+  return `${points} no total. ${scores.length} ${scores.length === 1 ? 'peça identificada' : 'peças identificadas'}.${review}${outside}`
 }
 
 export function CameraDialog({ playerName, onClose, onSave }: {
@@ -39,7 +80,7 @@ export function CameraDialog({ playerName, onClose, onSave }: {
 }) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
-  const captureRef = useRef<{ frame: ImageData; pips: Detection['pips'] } | null>(null)
+  const captureRef = useRef<{ frame: ImageData } & Detection | null>(null)
   const [ready, setReady] = useState(false)
   const [captured, setCaptured] = useState(false)
   const [contrast, setContrast] = useState(false)
@@ -130,8 +171,8 @@ export function CameraDialog({ playerName, onClose, onSave }: {
     canvas.height = Math.round(video.videoHeight * scale)
     context.drawImage(video, 0, 0, canvas.width, canvas.height)
     const frame = context.getImageData(0, 0, canvas.width, canvas.height)
-    captureRef.current = { frame, pips: [] }
-    paintCapture(context, frame, [], contrast)
+    captureRef.current = { frame, pips: [], tiles: [] }
+    paintCapture(context, frame, captureRef.current, contrast)
     setCaptured(true)
     setBusy(true)
     setMessage('Contando as bolinhas…')
@@ -139,18 +180,15 @@ export function CameraDialog({ playerName, onClose, onSave }: {
     try {
       const { width, height, data } = frame
       const { pips, tiles } = await window.vision.detectPips({ width, height, data, visibleOnly })
-      if (!tiles && !pips.length) {
-        setMessage('Nenhum ponto identificado. Separe as peças, ajuste a iluminação ou marque os pontos na imagem.')
+      if (!tiles.length && !pips.length) {
+        setMessage(visibleOnly ? 'Nenhum ponto visível. Ajuste a iluminação ou marque os pontos na imagem.'
+          : 'Nenhuma peça identificada. Separe as peças e tente de novo ou marque os pontos na imagem.')
         return
       }
-      captureRef.current = { frame, pips }
-      paintCapture(context, frame, pips, contrast)
+      captureRef.current = { frame, pips, tiles }
+      const scores = paintCapture(context, frame, captureRef.current, contrast)
       setScore(String(pips.length))
-      const pointsLabel = pips.length === 1 ? 'ponto' : 'pontos'
-      const tilesLabel = tiles === 1 ? 'peça' : 'peças'
-      setMessage(tiles
-        ? `${pips.length} ${pointsLabel} em ${tiles} ${tilesLabel}. Confira as marcações e ajuste o total se precisar.`
-        : `${pips.length} ${pips.length === 1 ? 'ponto visível' : 'pontos visíveis'}. Separe as peças sobrepostas para conferir o total completo.`)
+      setMessage(describeCapture(scores, pips.length))
     } catch (error) {
       console.error('Falha ao analisar a imagem', error)
       setMessage('Não foi possível analisar a captura. Você pode digitar a pontuação.')
@@ -184,10 +222,10 @@ export function CameraDialog({ playerName, onClose, onSave }: {
     const updated = closest && closestDistance <= closest.radius
       ? pips.filter((_, index) => index !== closestIndex)
       : [...pips, { x, y, radius: closest?.radius ?? Math.max(4, Math.min(frame.width, frame.height) * 0.025) }]
-    captureRef.current = { frame, pips: updated }
-    paintCapture(context, frame, updated, contrast)
+    captureRef.current = { ...capture, pips: updated }
+    const scores = paintCapture(context, frame, captureRef.current, contrast)
     setScore(String(updated.length))
-    setMessage(`${updated.length} ${updated.length === 1 ? 'ponto marcado' : 'pontos marcados'}.`)
+    setMessage(describeCapture(scores, updated.length))
   }
 
   return (
@@ -225,7 +263,7 @@ export function CameraDialog({ playerName, onClose, onSave }: {
       </label>
       <div className="camera-view">
         <video ref={videoRef} muted playsInline hidden={captured || !ready} />
-        <canvas ref={canvasRef} hidden={!captured} aria-label="Peças capturadas com as bolinhas marcadas"
+        <canvas ref={canvasRef} hidden={!captured} aria-label="Captura com as bolinhas marcadas e a pontuação de cada peça reconhecida"
           aria-describedby={captured && !busy ? 'edit-capture-hint' : undefined}
           className={captured && !busy ? 'editable-capture' : undefined} onClick={editMark} />
         {!ready && !captured && <div className="camera-placeholder" role="status"><Camera size={28} />{cameraError || 'Conectando à câmera…'}</div>}
@@ -237,7 +275,7 @@ export function CameraDialog({ playerName, onClose, onSave }: {
           const context = canvasRef.current?.getContext('2d')
           if (!capture || !context) return
           setContrast(!contrast)
-          paintCapture(context, capture.frame, capture.pips, !contrast)
+          paintCapture(context, capture.frame, capture, !contrast)
         }}>Realçar contraste</button>}
       {message && <p className="capture-message" role="status">{message}</p>}
       <form onSubmit={event => {

@@ -1,95 +1,64 @@
-import type { Mat } from '@techstark/opencv-js'
+import { readTiles } from './tiles.ts'
 import { parentPort, workerData } from 'node:worker_threads'
-import type { Detection, Frame } from '../shared/vision'
+import { side, type Detection, type Frame } from '../shared/vision.ts'
 
 type OpenCv = typeof import('@techstark/opencv-js')
 
-function hasLightSurrounding(frame: Frame, x: number, y: number, radius: number) {
-  if (radius < Math.max(3, Math.min(frame.width, frame.height) * 0.008) ||
-      radius > Math.min(frame.width, frame.height) * 0.065 ||
-      x < radius * 1.5 || y < radius * 1.5 || x + radius * 1.5 >= frame.width || y + radius * 1.5 >= frame.height) return false
-  let brightSamples = 0
-  let contrast = 0
-  for (let i = 0; i < 16; i++) {
-    const angle = i * Math.PI / 8
-    const dx = Math.cos(angle) * radius
-    const dy = Math.sin(angle) * radius
-    const outer = (Math.round(y + dy * 1.4) * frame.width + Math.round(x + dx * 1.4)) * 4
-    const inner = (Math.round(y + dy * 0.55) * frame.width + Math.round(x + dx * 0.55)) * 4
-    const low = Math.min(frame.data[outer], frame.data[outer + 1], frame.data[outer + 2])
-    const high = Math.max(frame.data[outer], frame.data[outer + 1], frame.data[outer + 2])
-    if (low >= 135 && high - low <= 45) {
-      brightSamples++
-      contrast += low - Math.min(frame.data[inner], frame.data[inner + 1], frame.data[inner + 2])
-    }
+const directions = Array.from({ length: 24 }, (_, i) => {
+  const angle = i * Math.PI / 12
+  return { dx: Math.cos(angle), dy: Math.sin(angle) }
+})
+
+function hasPipAppearance(frame: Frame, x: number, y: number, radius: number) {
+  const { width, height, data } = frame
+  const margin = radius * 1.4
+  if (x < margin || y < margin || x + margin >= width - 0.5 || y + margin >= height - 0.5) return false
+
+  const low = (i: number) => Math.min(data[i], data[i + 1], data[i + 2])
+  const high = (i: number) => Math.max(data[i], data[i + 1], data[i + 2])
+  let matchingEdges = 0
+  for (const { dx, dy } of directions) {
+    const offset = (scale: number) =>
+      (Math.round(y + dy * radius * scale) * width + Math.round(x + dx * radius * scale)) * 4
+    const outer = offset(1.4)
+    const face = low(outer)
+    if (face < 135 || high(outer) - face > 45) continue
+
+    // Colored pips can be bright. Neutral ink should be much darker than the face.
+    const inner = offset(0.55)
+    const ink = low(inner)
+    const contrast = face - ink
+    if (contrast < 34 || (high(inner) - ink < 50 && ink > face * 0.57)) continue
+
+    // A real rim has a sharp transition at a consistent radius. Shadows fade
+    // gradually and the gap between rounded corners narrows along the diagonals.
+    const rise = low(offset(1.22)) - low(offset(0.78))
+    if (rise >= contrast * 0.6) matchingEdges++
   }
-  return brightSamples >= 7 && contrast >= brightSamples * 34
+  return matchingEdges >= 14
 }
 
 async function detectPips(image: Frame): Promise<Detection> {
   const module = await import('@techstark/opencv-js')
   const cv = await (module.default as OpenCv | Promise<OpenCv>)
-  const rgba = cv.matFromImageData(image as ImageData)
-  const gray = new cv.Mat()
-  const tileMask = new cv.Mat()
-  const bridge = cv.getStructuringElement(cv.MORPH_RECT, new cv.Size(7, 7))
+  if (image.visibleOnly) return { tiles: [], pips: readPips(cv, image) }
+  return readTiles(cv, image, face => readPips(cv, face))
+}
+
+function insideHalf(x: number, y: number, radius: number) {
+  const margin = Math.max(side * 0.065, radius * 1.1)
+  return radius >= side * 0.025 && radius <= side * 0.16 &&
+    Math.min(x, side * 2 - x, Math.abs(side - x), y, side - y) > margin
+}
+
+function readPips(cv: OpenCv, image: Frame) {
+  const visibleOnly = image.visibleOnly
   const pipKernel = cv.getStructuringElement(cv.MORPH_ELLIPSE, new cv.Size(3, 3))
   const ink = new cv.Mat(image.height, image.width, cv.CV_8UC1)
   const pipMask = new cv.Mat()
   const hierarchy = new cv.Mat()
-  const tileContours = new cv.MatVector()
   const pipContours = new cv.MatVector()
-  const tiles: { contour: Mat; shortSide: number }[] = []
-
   try {
-    function collectTiles(useHull = false) {
-      cv.findContours(tileMask, tileContours, hierarchy, cv.RETR_EXTERNAL, cv.CHAIN_APPROX_SIMPLE)
-
-      for (let i = 0; i < tileContours.size(); i++) {
-        let contour = tileContours.get(i)
-        if (useHull) {
-          const hull = new cv.Mat()
-          cv.convexHull(contour, hull)
-          contour.delete()
-          contour = hull
-        }
-        const { center, size: { width, height } } = cv.minAreaRect(contour)
-        const shortSide = Math.min(width, height)
-        const longSide = Math.max(width, height)
-        const area = cv.contourArea(contour)
-        if (shortSide >= 22 && longSide >= shortSide * 1.4 && longSide <= shortSide * 2.65 &&
-            area >= width * height * 0.72 && area <= image.width * image.height * 0.75 &&
-            !tiles.some(tile => cv.pointPolygonTest(tile.contour, center, false) >= 0)) {
-          tiles.push({ contour, shortSide })
-        } else {
-          contour.delete()
-        }
-      }
-    }
-
-    if (!image.visibleOnly) {
-      cv.cvtColor(rgba, gray, cv.COLOR_RGBA2GRAY)
-      cv.GaussianBlur(gray, gray, new cv.Size(5, 5), 0)
-      // On white backgrounds the light pieces have darker bodies and outlines.
-      for (const [threshold, mode] of [[0, cv.THRESH_BINARY | cv.THRESH_OTSU], [242, cv.THRESH_BINARY_INV], [225, cv.THRESH_BINARY_INV]]) {
-        cv.threshold(gray, tileMask, threshold, 255, mode)
-        cv.morphologyEx(tileMask, tileMask, cv.MORPH_CLOSE, bridge)
-        collectTiles()
-      }
-      if (!tiles.length) {
-        // When tile and background have similar shades, join fragments of the outline.
-        const size = Math.max(7, Math.round(Math.min(image.width, image.height) * 0.035) | 1)
-        const edgeBridge = cv.getStructuringElement(cv.MORPH_ELLIPSE, new cv.Size(size, size))
-        try {
-          cv.Canny(gray, tileMask, 12, 32)
-          cv.morphologyEx(tileMask, tileMask, cv.MORPH_CLOSE, edgeBridge)
-          collectTiles(true)
-        } finally {
-          edgeBridge.delete()
-        }
-      }
-    }
-    const visibleOnly = image.visibleOnly || !tiles.length
     const pixels = image.data
     const inkPixels = ink.data
     for (let i = 0; i < inkPixels.length; i++) {
@@ -117,12 +86,10 @@ async function detectPips(image: Frame): Promise<Detection> {
 
           const { center, radius } = cv.minEnclosingCircle(contour)
           const valid = visibleOnly
-            ? area >= Math.PI * radius ** 2 * 0.37 && hasLightSurrounding(image, center.x, center.y, radius)
-            : tiles.some(tile =>
-                radius >= tile.shortSide * 0.025 && radius <= tile.shortSide * 0.19 &&
-                cv.pointPolygonTest(tile.contour, center, true) > radius * 0.65,
-              )
-          if (valid) {
+            ? radius >= Math.max(3, Math.min(image.width, image.height) * 0.008) &&
+              radius <= Math.min(image.width, image.height) * 0.065 && area >= Math.PI * radius ** 2 * 0.37
+            : insideHalf(center.x, center.y, radius)
+          if (valid && hasPipAppearance(image, center.x, center.y, radius)) {
             pips.push({ x: center.x, y: center.y, radius })
           }
         } finally {
@@ -160,10 +127,9 @@ async function detectPips(image: Frame): Promise<Detection> {
         distinctPips.push(pip)
       }
     }
-    return { pips: distinctPips, tiles: tiles.length }
+    return distinctPips
   } finally {
-    for (const tile of tiles) tile.contour.delete()
-    for (const resource of [rgba, gray, tileMask, bridge, pipKernel, ink, pipMask, hierarchy, tileContours, pipContours]) resource.delete()
+    for (const resource of [pipKernel, ink, pipMask, hierarchy, pipContours]) resource.delete()
   }
 }
 

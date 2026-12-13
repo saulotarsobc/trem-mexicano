@@ -24,3 +24,13 @@ No Windows, use `npm run dist:win` para gerar o instalador de 64 bits em `releas
 5. Use **Mostrar gráfico** para comparar os pontos dos jogadores em cada rodada. A rodada em andamento aparece no gráfico quando todos os jogadores ativos têm pontos lançados.
 
 A análise da imagem roda no computador. A partida atual é salva localmente, inclusive os lançamentos da rodada em andamento. Em **Nova partida**, escolha se quer manter ou apagar os jogadores. As duas opções zeram os pontos e voltam à primeira rodada.
+
+## Conferir a leitura da câmera
+
+O modo normal procura peças de face clara, corrige a perspectiva e conta os pontos dentro de cada metade. Confira se cada peça ganhou um contorno e se o número no centro corresponde à soma dos dois lados. O contorno amarelo pede revisão por causa do formato da peça ou da distribuição dos pontos. O verde indica que essas verificações passaram.
+
+Clique em uma bolinha para adicionar ou remover a marca. A pontuação da peça e o total são atualizados juntos. Marcas manuais fora dos contornos entram apenas no total. Se faltarem peças, tente deixar um pequeno espaço entre elas e use **Recontar**.
+
+Use **Peças sobrepostas** quando os contornos estiverem escondidos. Esse modo conta pontos visíveis na imagem inteira, sem atribuir pontuação a peças individuais.
+
+Para rodar os testes com imagens sintéticas, use `npm test`.
