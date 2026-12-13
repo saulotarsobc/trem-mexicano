@@ -5,6 +5,7 @@ import { applyCommand, roundStatus } from '../src/shared/remote.ts'
 
 const initial = { game: emptyGame, showChart: false }
 const add = name => ({ type: 'add', name })
+const rename = (id, name) => ({ type: 'rename', id, name })
 const score = (id, score) => ({ type: 'score', id, score })
 const withdraw = (id, withdrawn = true) => ({ type: 'withdraw', id, withdrawn })
 const close = { type: 'close' }
@@ -24,6 +25,25 @@ test('validates names and creates unique IDs on the host', () => {
     assert.throws(() => applyCommand(table, add(name)), /nome/)
   }
   assert.throws(() => applyCommand(run(complete, close), add('Eva')), /primeira rodada/)
+})
+
+test('renames a player without changing scores, order, or withdrawal status', () => {
+  const before = run(complete, close, score(a, '12'), withdraw(a), chart)
+  const after = run(before, rename(a, '  Jose\u0301  '))
+  assert.deepEqual(after, {
+    ...before,
+    game: { ...before.game, players: [{ id: a, name: 'José', withdrawn: true }, { id: b, name: 'João' }] },
+  })
+  assert.equal(before.game.players[0].name, 'Ana')
+  assert.equal(getStandings(after.game).find(p => p.id === a).total, 12)
+})
+
+test('validates renames against other players and allows capitalization changes', () => {
+  assert.equal(run(table, rename(a, 'ANA')).game.players[0].name, 'ANA')
+  for (const name of [' ', null, {}, 'A\nB', 'a'.repeat(41), '  JOA\u0303O ']) {
+    assert.throws(() => applyCommand(table, rename(a, name)), /nome/)
+  }
+  assert.throws(() => applyCommand(table, rename('missing', 'Eva')), /encontrado/)
 })
 
 test('rejects malformed commands, unknown IDs, non-string scores and invalid flags', () => {

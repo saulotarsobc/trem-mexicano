@@ -1,9 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Camera, ChartNoAxesCombined, Check, CircleHelp, CircleSlash, Crown, Flag, Info, Maximize, Minimize, Plus, RotateCcw, Smartphone, Trophy, UserMinus, UserPlus, Users } from 'lucide-react'
 import { CameraDialog } from './CameraDialog'
 import { applyCommand, roundStatus, type GameCommand, type GameState } from '../../shared/remote'
 import type { Snapshot } from '../../shared/phone'
 import { PhoneDialog } from './PhoneDialog'
+import { PlayerDialog } from './PlayerDialog'
 import { Modal } from './Modal'
 import { ScoreChart } from './ScoreChart'
 import { Dominoes, Poster, RoundTrack, WinnerCup, playerColor } from './TableArt'
@@ -28,11 +29,10 @@ export function App() {
   const [state, setState] = useState<Snapshot>(() => ({ game: loadGame(), showChart: false, revision: crypto.randomUUID() }))
   const { game, showChart } = state
   const latest = useRef(state)
-  const [adding, setAdding] = useState(false)
+  const [playerEditor, setPlayerEditor] = useState<'add' | Player>()
   const [resetting, setResetting] = useState(false)
   const [showHelp, setShowHelp] = useState(false)
   const [phone, setPhone] = useState<'off' | 'waiting' | 'active' | 'settings'>('off')
-  const [name, setName] = useState('')
   const [cameraPlayer, setCameraPlayer] = useState<Player>()
   const [withdrawalPlayer, setWithdrawalPlayer] = useState<Player>()
   const [saved, setSaved] = useState('')
@@ -61,7 +61,6 @@ export function App() {
   const finalRoundStatus = complete
     ? 'Todos os pontos da última rodada foram lançados. Encerre a partida para ver o resultado.'
     : `Para encerrar, lance os pontos de ${playerList.format(pendingPlayers.map(player => player.name))} na rodada ${roundLimit}.`
-  const duplicate = game.players.some(player => player.name.normalize().toLocaleLowerCase('pt-BR') === name.trim().normalize().toLocaleLowerCase('pt-BR'))
 
   useEffect(() => {
     try {
@@ -94,7 +93,7 @@ export function App() {
     if (request.revision !== state.revision) {
       return { state, error: 'O placar mudou. Confira os dados da rodada antes de confirmar de novo.' }
     }
-    if (adding || resetting || withdrawalPlayer || cameraPlayer) {
+    if (playerEditor || resetting || withdrawalPlayer || cameraPlayer) {
       return { state, error: 'Há uma edição aberta no computador. Termine a edição antes de continuar.' }
     }
     try {
@@ -111,13 +110,6 @@ export function App() {
     }
   }))
 
-  function addPlayer(event: FormEvent) {
-    event.preventDefault()
-    if (!name.trim() || duplicate || /\p{Cc}/u.test(name)) return
-    run({ type: 'add', name })
-    setAdding(false)
-  }
-
   function updateScore(id: string, score: string) {
     // The PC input keeps partial or invalid text visible until it is corrected.
     const { game, showChart } = latest.current
@@ -131,10 +123,9 @@ export function App() {
 
   const hasPlayers = game.players.length > 0
   const addButton = (
-    <button className="button button-primary" onClick={() => {
-      setName('')
-      setAdding(true)
-    }}><Plus size={20} strokeWidth={3} /> Adicionar jogador</button>
+    <button className="button button-primary" onClick={() => setPlayerEditor('add')}>
+      <Plus size={20} strokeWidth={3} /> Adicionar jogador
+    </button>
   )
   const roundLabel = <>Rodada {roundNumber} <small>de {roundLimit}</small></>
 
@@ -224,7 +215,11 @@ export function App() {
                         <th scope="row" className="player-column">
                           <div className="player-name">
                             <span className="avatar" style={{ color: colors.get(player.id) }} aria-hidden="true">{Array.from(player.name)[0]}</span>
-                            <span>{player.name}{player.withdrawn && <small className="withdrawn-label">Desistiu</small>}</span>
+                            <span>
+                              <button type="button" className="player-name-button" aria-label={`Renomear ${player.name}`}
+                                title={`Renomear ${player.name}`} onClick={() => setPlayerEditor(player)}>{player.name}</button>
+                              {player.withdrawn && <small className="withdrawn-label">Desistiu</small>}
+                            </span>
                           </div>
                         </th>
                         <td className="total-column">{hasScores || validScore(score) ? standing.total : '—'}</td>
@@ -310,19 +305,11 @@ export function App() {
         </Modal>
       )}
 
-      {adding && (
-        <Modal title="Adicionar jogador" onClose={() => setAdding(false)}>
-          <form onSubmit={addPlayer} className="player-form">
-            <label htmlFor="player-name">Nome do jogador</label>
-            <input id="player-name" autoFocus value={name} maxLength={40} onChange={event => setName(event.target.value.replace(/\p{Cc}/gu, ''))} placeholder="Ex.: Marina" />
-            {duplicate && <p className="field-error">Já existe um jogador com esse nome.</p>}
-            <div className="dialog-actions">
-              <button type="button" className="button button-outline" onClick={() => setAdding(false)}>Cancelar</button>
-              <button className="button button-primary" disabled={!name.trim() || duplicate}>Adicionar</button>
-            </div>
-          </form>
-        </Modal>
-      )}
+      {playerEditor && <PlayerDialog players={game.players} player={playerEditor === 'add' ? undefined : playerEditor}
+        onClose={() => setPlayerEditor(undefined)} onSave={name => {
+          run(playerEditor === 'add' ? { type: 'add', name } : { type: 'rename', id: playerEditor.id, name })
+          setPlayerEditor(undefined)
+        }} />}
 
       {phone !== 'off' && <PhoneDialog mode={phone} onClose={() => setPhone(phone === 'settings' ? 'active' : 'off')}
         onStop={() => setPhone('off')} onSwitch={() => setPhone('waiting')} />}

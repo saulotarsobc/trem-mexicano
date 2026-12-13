@@ -244,6 +244,8 @@ tbody th, tbody td { border-top: 1px solid var(--line); font-size: 1.125rem; }
 .player-column { position: sticky; left: 0; z-index: 1; text-align: left; min-width: 9.375rem; padding-left: 2.3cqw; }
 tbody .player-column { background: var(--paper); }
 .player-name { display: flex; align-items: center; gap: 0.75rem; max-width: 24cqw; overflow-wrap: anywhere; font-weight: 850; }
+.player-name-button { padding: 0; border: 0; background: transparent; text-align: left; overflow-wrap: inherit; }
+.player-name-button:hover { text-decoration: underline; }
 .avatar {
   flex: none;
   display: grid;

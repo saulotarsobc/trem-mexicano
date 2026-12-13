@@ -19,7 +19,7 @@ No Windows, use `npm run dist:win` para gerar o instalador de 64 bits em `releas
 
 O app abre em tela cheia para facilitar a leitura em um monitor ou projetor. Use **F11** ou o botão ao lado da ajuda para alternar entre tela cheia e janela.
 
-1. Adicione os jogadores antes de fechar a primeira rodada.
+1. Adicione os jogadores antes de fechar a primeira rodada. Para renomear um jogador a qualquer momento, clique no nome e escolha **Salvar**. Os pontos são mantidos.
 2. Digite o total de bolinhas restantes de cada jogador, ou use o botão de câmera ao lado do nome. Quem ficou sem peças marca zero.
 3. Para contar com a câmera, coloque as peças com a face para cima e separadas em uma superfície lisa. Aponte a câmera de cima, use luz uniforme e clique em **Contar pontos**. O app preenche o total. Confira as marcações e ajuste o valor se precisar antes de aplicar.
 4. Feche a rodada para manter os pontos daquela rodada na tabela. O menor total fica em primeiro. Quando faltam lançamentos, a tabela sinaliza o total parcial.
@@ -33,7 +33,7 @@ A análise da imagem roda no computador. A partida atual é salva localmente, in
 2. Leia o QR Code com a câmera e abra o link no navegador do celular. O QR Code sai da tela assim que o celular consulta a partida. O computador pode ficar exibindo o placar na TV.
 3. Em **Rodada**, cadastre os jogadores e toque no nome de quem vai pontuar. Fotografe as peças ou escolha uma imagem da galeria. O navegador prepara a imagem e envia um JPEG de até 1280 pixels no lado maior para o OpenCV do computador.
 4. Confira as marcações e, se preciso, edite o total. **Confirmar e próximo** lança os pontos e seleciona o próximo jogador pendente. Também é possível digitar ou zerar os pontos. Em **Contar**, a contagem avulsa permite testar fotos sem alterar o placar.
-5. Em **Rodada**, feche ou reabra a última rodada e inicie uma nova partida. Em **Placar**, consulte a classificação e o histórico, controle o gráfico do computador e registre desistências ou reativações.
+5. Em **Rodada**, feche ou reabra a última rodada e inicie uma nova partida. Em **Placar**, consulte a classificação e o histórico, controle o gráfico do computador e registre desistências ou reativações. Toque no nome para renomear um jogador.
 6. No computador, abra **Celular ativo** para rever a última foto, exibir o QR Code ou **Encerrar conexão**. Fechar o aplicativo ou trocar de rede no seletor também invalida o link anterior.
 
 O servidor HTTP usa uma porta temporária e só escuta no endereço selecionado. Não precisa de internet. Use uma rede de confiança, pois o tráfego não é criptografado e quem tiver o link poderá alterar ou reiniciar a partida. As fotos ficam em memória durante a sessão. O placar salva apenas os dados do jogo. Se o celular não conectar, confira o endereço escolhido, a permissão do aplicativo no firewall da rede privada e se o Wi-Fi permite comunicação entre dispositivos.

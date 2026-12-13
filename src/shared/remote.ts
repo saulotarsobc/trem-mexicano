@@ -7,6 +7,7 @@ export interface GameState {
 
 export type GameCommand =
   | { type: 'add'; name: string }
+  | { type: 'rename'; id: string; name: string }
   | { type: 'score'; id: string; score: string }
   | { type: 'withdraw'; id: string; withdrawn: boolean }
   | { type: 'close' }
@@ -33,23 +34,33 @@ function findPlayer(game: Game, id: string) {
   return player
 }
 
+export function playerNameError(players: Game['players'], value: string, exceptId?: string) {
+  const name = typeof value === 'string' ? value.trim().normalize() : ''
+  if (!name || name.length > 40 || /\p{Cc}/u.test(name)) {
+    return 'Informe um nome de até 40 caracteres.'
+  }
+  const key = name.toLocaleLowerCase('pt-BR')
+  if (players.some(p => p.id !== exceptId && p.name.normalize().toLocaleLowerCase('pt-BR') === key)) {
+    return 'Já existe um jogador com esse nome.'
+  }
+}
+
 export function applyCommand(state: GameState, command: GameCommand): GameState {
   // The command comes from the network. Only copy validated fields into the game.
   if (!command || typeof command !== 'object' || Array.isArray(command)) throw new Error('Comando inválido.')
   const { game } = state
   const status = roundStatus(game)
   switch (command.type) {
-    case 'add': {
-      if (game.rounds.length) throw new Error('Adicione jogadores antes de fechar a primeira rodada.')
-      const name = typeof command.name === 'string' ? command.name.trim().normalize() : ''
-      if (!name || name.length > 40 || /\p{Cc}/u.test(name)) {
-        throw new Error('Informe um nome de até 40 caracteres.')
-      }
-      const key = name.toLocaleLowerCase('pt-BR')
-      if (game.players.some(p => p.name.normalize().toLocaleLowerCase('pt-BR') === key)) {
-        throw new Error('Já existe um jogador com esse nome.')
-      }
-      const players = [...game.players, { id: crypto.randomUUID(), name }]
+    case 'add':
+    case 'rename': {
+      if (command.type === 'add' && game.rounds.length) throw new Error('Adicione jogadores antes de fechar a primeira rodada.')
+      const player = command.type === 'rename' ? findPlayer(game, command.id) : undefined
+      const error = playerNameError(game.players, command.name, player?.id)
+      if (error) throw new Error(error)
+      const name = command.name.trim().normalize()
+      const players = player
+        ? game.players.map(p => p === player ? { ...p, name } : p)
+        : [...game.players, { id: crypto.randomUUID(), name }]
       return { ...state, game: { ...game, players } }
     }
     case 'score': {

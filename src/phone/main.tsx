@@ -5,9 +5,10 @@ import {
   Plus, RotateCcw, Trophy, UserMinus, UserPlus,
 } from 'lucide-react'
 import { Modal } from '../renderer/src/Modal'
+import { PlayerDialog } from '../renderer/src/PlayerDialog'
 import { Dominoes, Poster } from '../renderer/src/TableArt'
-import { getStandings, roundLimit, validScore } from '../renderer/src/game'
-import { roundStatus, type GameCommand } from '../shared/remote'
+import { getStandings, roundLimit, validScore, type Player } from '../renderer/src/game'
+import { playerNameError, roundStatus, type GameCommand } from '../shared/remote'
 import { Counter } from './Counter'
 import { interruptedCapture, rememberCapture, type PendingCapture } from './captureSession'
 import { useGame } from './useGame'
@@ -25,6 +26,7 @@ function Remote() {
   })
   const [analyzing, setAnalyzing] = useState(false)
   const [name, setName] = useState('')
+  const [renaming, setRenaming] = useState<{ player: Player, revision: string }>()
   const [confirm, setConfirm] = useState<Confirmation>()
   const disabled = !connected || sending
   useEffect(() => { window.scrollTo(0, 0) }, [view])
@@ -41,7 +43,7 @@ function Remote() {
   const standings = getStandings(game)
   const leaders = standings.filter(p => p.position === 1).map(p => p.name)
   const closeLabel = roundNumber === roundLimit ? 'Encerrar partida' : 'Fechar rodada'
-  const duplicate = game.players.some(p => p.name.normalize().toLocaleLowerCase('pt-BR') === name.trim().normalize().toLocaleLowerCase('pt-BR'))
+  const nameError = playerNameError(game.players, name)
   const select = (playerId: string) => setView({ playerId })
 
   async function execute(command: GameCommand) {
@@ -92,15 +94,15 @@ function Remote() {
       </>}
       {!game.rounds.length && !finished && <form className="row" onSubmit={async event => {
         event.preventDefault()
-        if (!duplicate && name.trim() && await send({ type: 'add', name }, revision)) setName('')
+        if (!nameError && await send({ type: 'add', name }, revision)) setName('')
       }}>
         <input aria-label="Nome do jogador" placeholder="Nome do jogador" autoComplete="off" value={name} maxLength={40}
           disabled={disabled} onChange={event => setName(event.target.value)} />
-        <button aria-label="Adicionar jogador" className={game.players.length < 2 ? 'primary' : ''} disabled={disabled || !name.trim() || duplicate}>
+        <button aria-label="Adicionar jogador" className={game.players.length < 2 ? 'primary' : ''} disabled={disabled || !!nameError}>
           <Plus /> Adicionar
         </button>
       </form>}
-      {duplicate && !game.rounds.length && <p role="alert">Já existe um jogador com esse nome.</p>}
+      {name.trim() && nameError && !game.rounds.length && <p role="alert">{nameError}</p>}
       {!game.players.length && <button onClick={() => select('')}><Camera /> Contar sem jogador</button>}
       {!finished && activePlayers.length >= 2 && <button className="primary" disabled={disabled || !complete}
         onClick={() => setConfirm({ title: closeLabel + '?', label: closeLabel, revision,
@@ -121,7 +123,11 @@ function Remote() {
         <ol className="list">
           {standings.map(p => <li key={p.id}>
             <strong>{p.position ? p.position + 'º' : '—'}</strong>
-            <span>{p.name}{p.withdrawn && <small>Desistiu</small>}</span>
+            <span>
+              <button type="button" disabled={disabled} className="player-name-button" aria-label={'Renomear ' + p.name}
+                onClick={() => setRenaming({ player: p, revision })}>{p.name}</button>
+              {p.withdrawn && <small>Desistiu</small>}
+            </span>
             <strong>{p.total} pts</strong>
             {!allRoundsClosed && (p.withdrawn ?
               <button disabled={disabled} className="icon-button" aria-label={'Reativar ' + p.name} onClick={() =>
@@ -150,6 +156,13 @@ function Remote() {
         </button>
       </>}
     </section>}
+    {renaming && <PlayerDialog players={game.players} player={renaming.player}
+      disabled={disabled || renaming.revision !== revision} onClose={() => setRenaming(undefined)}
+      onSave={async name => {
+        if (await send({ type: 'rename', id: renaming.player.id, name }, renaming.revision)) setRenaming(undefined)
+      }}>
+      {renaming.revision !== revision ? <p role="alert">O placar mudou. Confira a partida e tente novamente.</p> : warning}
+    </PlayerDialog>}
     {confirm && <Modal title={confirm.title} onClose={() => setConfirm(undefined)}>
       <p>{confirm.summary}</p>
       <div className="dialog-actions">
