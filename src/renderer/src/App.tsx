@@ -31,6 +31,7 @@ export function App() {
   const latest = useRef(state)
   const [playerEditor, setPlayerEditor] = useState<'add' | Player>()
   const [resetting, setResetting] = useState(false)
+  const [confirmingLeadership, setConfirmingLeadership] = useState(false)
   const [showHelp, setShowHelp] = useState(false)
   const [phone, setPhone] = useState<'off' | 'waiting' | 'active' | 'settings'>('off')
   const [cameraPlayer, setCameraPlayer] = useState<Player>()
@@ -55,6 +56,8 @@ export function App() {
     else leadDetail = ` · desempate por rodadas zeradas (${first.zeroRounds} a ${second.zeroRounds})`
   }
   const comparable = wonByWithdrawal || (Boolean(first) && (game.rounds.length > 0 || complete) && !partial)
+  const showPositions = finished || game.showLiveStandings
+  const showLeader = showPositions && comparable
   const hasScores = game.rounds.length > 0 || filled > 0
   const invalid = activePlayers.some(player => game.draft[player.id] && !validScore(game.draft[player.id]))
   const finalRoundInProgress = !finished && roundNumber === roundLimit
@@ -93,7 +96,7 @@ export function App() {
     if (request.revision !== state.revision) {
       return { state, error: 'O placar mudou. Confira os dados da rodada antes de confirmar de novo.' }
     }
-    if (playerEditor || resetting || withdrawalPlayer || cameraPlayer) {
+    if (playerEditor || resetting || withdrawalPlayer || cameraPlayer || confirmingLeadership) {
       return { state, error: 'Há uma edição aberta no computador. Termine a edição antes de continuar.' }
     }
     try {
@@ -139,10 +142,10 @@ export function App() {
             <div>
               <span className="board-label">
                 {wonByWithdrawal ? 'Vitória por desistência' : finished ? leaders.length > 1 ? 'Empate na partida' : 'Vitória na partida'
-                  : comparable ? <>{roundLabel} · {leaders.length > 1 ? 'Liderança compartilhada' : 'Na liderança'}</> : 'Trem Mexicano'}
+                  : showLeader ? <>{roundLabel} · {leaders.length > 1 ? 'Liderança compartilhada' : 'Na liderança'}</> : 'Trem Mexicano'}
               </span>
-              <h2>{comparable ? playerList.format(leaders.map(player => player.name)) : roundLabel}</h2>
-              <p>{wonByWithdrawal ? 'Único jogador ativo' : comparable
+              <h2>{showLeader ? playerList.format(leaders.map(player => player.name)) : roundLabel}</h2>
+              <p>{wonByWithdrawal ? 'Único jogador ativo' : showLeader
                 ? `${first.total} pts no total${leadDetail}`
                 : `${activePlayers.length} ${activePlayers.length === 1 ? 'jogador ativo' : 'jogadores ativos'}`}</p>
             </div>
@@ -166,6 +169,12 @@ export function App() {
             </button>}
             {hasPlayers && (
               <>
+                {!finished && <button className="button button-outline" onClick={() => {
+                  if (game.showLiveStandings) run({ type: 'live-standings', show: false })
+                  else setConfirmingLeadership(true)
+                }}>
+                  <Crown size={18} aria-hidden="true" /> {game.showLiveStandings ? 'Ocultar liderança' : 'Mostrar liderança'}
+                </button>}
                 <button className="button button-outline" aria-pressed={showChart} onClick={() => run({ type: 'chart', show: !showChart })}>
                   <ChartNoAxesCombined size={18} /> {showChart ? 'Ocultar gráfico' : 'Mostrar gráfico'}
                 </button>
@@ -194,7 +203,7 @@ export function App() {
                   <tr>
                     <th scope="col" className="player-column">Jogador</th>
                     <th scope="col" className="total-column">Total</th>
-                    <th scope="col" className="rank-column">Posição</th>
+                    {showPositions && <th scope="col" className="rank-column">Posição</th>}
                     {game.rounds.map((_, index) => (
                       <th scope="col" className="past-round" key={index} aria-label={`Rodada ${index + 1}`}>
                         R<span>odada </span>{index + 1}
@@ -223,7 +232,7 @@ export function App() {
                           </div>
                         </th>
                         <td className="total-column">{hasScores || validScore(score) ? standing.total : '—'}</td>
-                        <td>{position === 1 ? <span className="leader"><Crown size={16} /> 1º</span> : position ? `${position}º` : '—'}</td>
+                        {showPositions && <td>{position === 1 ? <span className="leader"><Crown size={16} /> 1º</span> : position ? `${position}º` : '—'}</td>}
                         {game.rounds.map((round, index) => {
                           const points = round.scores[player.id]
                           return <td className="past-round" key={index}>{points === 0 ? <span className="zero-score">0</span> : points ?? '—'}</td>
@@ -290,6 +299,19 @@ export function App() {
               run({ type: 'withdraw', id: withdrawalPlayer.id, withdrawn: true })
               setWithdrawalPlayer(undefined)
             }}>Confirmar desistência</button>
+          </div>
+        </Modal>
+      )}
+
+      {confirmingLeadership && (
+        <Modal title="Mostrar liderança?" onClose={() => setConfirmingLeadership(false)}>
+          <p className="camera-help">A classificação atual ficará visível no computador e nos celulares conectados.</p>
+          <div className="dialog-actions">
+            <button type="button" className="button button-outline" autoFocus onClick={() => setConfirmingLeadership(false)}>Cancelar</button>
+            <button type="button" className="button button-primary" onClick={() => {
+              run({ type: 'live-standings', show: true })
+              setConfirmingLeadership(false)
+            }}>Mostrar liderança</button>
           </div>
         </Modal>
       )}

@@ -14,6 +14,7 @@ export type GameCommand =
   | { type: 'reopen' }
   | { type: 'reset'; keepPlayers: boolean }
   | { type: 'chart'; show: boolean }
+  | { type: 'live-standings'; show: boolean }
 
 export function roundStatus(game: Game) {
   const activePlayers = game.players.filter(player => !player.withdrawn)
@@ -104,12 +105,15 @@ export function applyCommand(state: GameState, command: GameCommand): GameState 
     case 'reset': {
       if (typeof command.keepPlayers !== 'boolean') throw new Error('Escolha se deseja manter os jogadores.')
       const players = command.keepPlayers ? game.players.map(({ id, name }) => ({ id, name })) : []
-      return { game: { ...emptyGame, players }, showChart: false }
+      return { game: { ...emptyGame, players, showLiveStandings: game.showLiveStandings }, showChart: false }
     }
     case 'chart':
       if (typeof command.show !== 'boolean') throw new Error('Opção de gráfico inválida.')
       if (!game.players.length) throw new Error('Adicione um jogador para mostrar o gráfico.')
       return { ...state, showChart: command.show }
+    case 'live-standings':
+      if (typeof command.show !== 'boolean') throw new Error('Opção de liderança inválida.')
+      return { ...state, game: { ...game, showLiveStandings: command.show } }
     default:
       throw new Error('Comando inválido.')
   }

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
-  Camera, ChartNoAxesCombined, Check, ChevronRight, Flag, ListChecks,
+  Camera, ChartNoAxesCombined, Check, ChevronRight, Crown, Flag, ListChecks,
   Plus, RotateCcw, Trophy, UserMinus, UserPlus,
 } from 'lucide-react'
 import { Modal } from '../renderer/src/Modal'
@@ -42,6 +42,10 @@ function Remote() {
     filled, complete, canReopen } = roundStatus(game)
   const standings = getStandings(game)
   const leaders = standings.filter(p => p.position === 1).map(p => p.name)
+  const showPositions = finished || game.showLiveStandings
+  const standingsByPlayer = new Map(standings.map(player => [player.id, player]))
+  const displayedStandings = showPositions ? standings : game.players.map(player => standingsByPlayer.get(player.id)!)
+  const StandingsList = showPositions ? 'ol' : 'ul'
   const closeLabel = roundNumber === roundLimit ? 'Encerrar partida' : 'Fechar rodada'
   const nameError = playerNameError(game.players, name)
   const select = (playerId: string) => setView({ playerId })
@@ -52,7 +56,7 @@ function Remote() {
     setConfirm(undefined)
     if (ok) {
       if (command.type === 'reset') setName('')
-      setView('round')
+      if (command.type !== 'live-standings') setView('round')
     }
   }
 
@@ -119,10 +123,24 @@ function Remote() {
     {view === 'standings' && <section>
       <h1>Placar da mesa</h1>
       {!standings.length ? <p>Adicione jogadores na aba Rodada.</p> : <>
-        <p>{!finished && filled > 0 && !complete ? 'Total parcial. Faltam pontos nesta rodada.' : 'O menor total fica em primeiro.'}</p>
-        <ol className="list">
-          {standings.map(p => <li key={p.id}>
-            <strong>{p.position ? p.position + 'º' : '—'}</strong>
+        {!finished && <button disabled={disabled} onClick={() => {
+          if (game.showLiveStandings) {
+            void send({ type: 'live-standings', show: false }, revision)
+          } else {
+            setConfirm({
+              title: 'Mostrar liderança?', label: 'Mostrar liderança', revision,
+              summary: 'A classificação atual ficará visível no computador e nos celulares conectados.',
+              command: { type: 'live-standings', show: true },
+            })
+          }
+        }}>
+          <Crown aria-hidden="true" /> {game.showLiveStandings ? 'Ocultar liderança' : 'Mostrar liderança'}
+        </button>}
+        {!finished && filled > 0 && !complete ? <p>Total parcial. Faltam pontos nesta rodada.</p>
+          : showPositions && <p>O menor total fica em primeiro.</p>}
+        <StandingsList className="list">
+          {displayedStandings.map(p => <li key={p.id}>
+            {showPositions && <strong>{p.position ? p.position + 'º' : '—'}</strong>}
             <span>
               <button type="button" disabled={disabled} className="player-name-button" aria-label={'Renomear ' + p.name}
                 onClick={() => setRenaming({ player: p, revision })}>{p.name}</button>
@@ -139,7 +157,7 @@ function Remote() {
                 <UserMinus />
               </button>)}
           </li>)}
-        </ol>
+        </StandingsList>
         {game.rounds.length > 0 && <details>
           <summary>Histórico de rodadas</summary>
           <div className="history">

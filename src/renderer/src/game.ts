@@ -13,17 +13,19 @@ export interface Game {
   players: Player[]
   rounds: Round[]
   draft: Record<string, string>
+  showLiveStandings: boolean
 }
 
 const storageKey = 'trem-mexicano:game:v1'
 export const roundLimit = 13
-export const emptyGame: Game = { players: [], rounds: [], draft: {} }
+export const emptyGame: Game = { players: [], rounds: [], draft: {}, showLiveStandings: true }
 
 export function loadGame(): Game {
   try {
     const stored = localStorage.getItem(storageKey)
     if (!stored) return emptyGame
     const game: Game = JSON.parse(stored)
+    game.showLiveStandings = game.showLiveStandings !== false
     if (game.rounds.length >= roundLimit && (game.rounds.length > roundLimit || Object.keys(game.draft).length)) {
       return {
         ...game,

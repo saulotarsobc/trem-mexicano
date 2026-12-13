@@ -49,7 +49,7 @@ test('validates renames against other players and allows capitalization changes'
 test('rejects malformed commands, unknown IDs, non-string scores and invalid flags', () => {
   for (const command of [
     null, false, [], {}, { type: 'other' }, score('__proto__', '1'), withdraw('missing'),
-    score([a], '1'), withdraw(a, 'false'), { type: 'chart', show: 1 }, { type: 'reset' },
+    score([a], '1'), withdraw(a, 'false'), { type: 'chart', show: 1 }, { type: 'live-standings', show: 'false' }, { type: 'reset' },
   ]) {
     assert.throws(() => applyCommand(table, command), Error)
   }
@@ -105,4 +105,17 @@ test('resets the chart and withdrawals, optionally keeping the roster', () => {
   assert.equal(state.showChart, true)
   assert.deepEqual(applyCommand(state, { type: 'reset', keepPlayers: true }), table)
   assert.deepEqual(applyCommand(state, { type: 'reset', keepPlayers: false }), initial)
+})
+
+test('keeps the live standings preference across scoring and new games', () => {
+  const hidden = run(complete, { type: 'live-standings', show: false })
+  assert.equal(hidden.game.showLiveStandings, false)
+  assert.deepEqual(getStandings(hidden.game), getStandings(complete.game))
+  const updated = run(hidden, score(a, '5'), close, reopen)
+  assert.equal(updated.game.showLiveStandings, false)
+  for (const keepPlayers of [true, false]) {
+    const reset = run(updated, { type: 'reset', keepPlayers })
+    assert.equal(reset.game.showLiveStandings, false)
+  }
+  assert.equal(run(updated, { type: 'live-standings', show: true }).game.showLiveStandings, true)
 })
