@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { Worker } from 'node:worker_threads'
 import windowIcon from '../renderer/public/icon.png?asset'
+import { displayChannels } from '../shared/display'
 import { detectChannel, type Detection, type Frame } from '../shared/vision'
 
 const rendererPath = join(import.meta.dirname, '../renderer/index.html')
@@ -22,7 +23,8 @@ function openWindow() {
     minHeight: 600,
     title: 'Trem Mexicano',
     icon: windowIcon,
-    backgroundColor: '#f5f4ee',
+    backgroundColor: '#faf2de',
+    fullscreen: true,
     autoHideMenuBar: true,
     webPreferences: {
       preload: join(import.meta.dirname, '../preload/index.cjs'),
@@ -30,6 +32,20 @@ function openWindow() {
       contextIsolation: true,
       nodeIntegration: false,
     },
+  })
+
+  const reportFullScreen = () => window.webContents.send(displayChannels.state, window.isFullScreen())
+  const toggleFullScreen = () => window.setFullScreen(!window.isFullScreen())
+  window.on('enter-full-screen', reportFullScreen)
+  window.on('leave-full-screen', reportFullScreen)
+  window.webContents.ipc.on(displayChannels.state, reportFullScreen)
+  window.webContents.ipc.on(displayChannels.toggle, event => {
+    if (event.senderFrame === window.webContents.mainFrame && isAppUrl(event.senderFrame.url)) toggleFullScreen()
+  })
+  window.webContents.on('before-input-event', (event, input) => {
+    if (input.key !== 'F11' || input.type !== 'keyDown') return
+    event.preventDefault()
+    if (!input.isAutoRepeat) toggleFullScreen()
   })
 
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))

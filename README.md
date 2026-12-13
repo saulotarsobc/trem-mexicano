@@ -17,6 +17,8 @@ No Windows, use `npm run dist:win` para gerar o instalador de 64 bits em `releas
 
 ## Usar na mesa
 
+O app abre em tela cheia para facilitar a leitura em um monitor ou projetor. Use **F11** ou o botão ao lado da ajuda para alternar entre tela cheia e janela.
+
 1. Adicione os jogadores antes de fechar a primeira rodada.
 2. Digite o total de bolinhas restantes de cada jogador, ou use o botão de câmera ao lado do nome. Quem ficou sem peças marca zero.
 3. Para contar com a câmera, coloque as peças com a face para cima e separadas em uma superfície lisa. Aponte a câmera de cima, use luz uniforme e clique em **Contar pontos**. O app preenche o total. Confira as marcações e ajuste o valor se precisar antes de aplicar.

@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Player, Round } from './game'
 
-const colors = ['#266548', '#315f9d', '#96501d', '#8b416b', '#625099', '#24747c', '#836700', '#a6403d']
 const patterns = [[], [7, 4], [2, 4], [9, 3, 2, 3]]
 const formatNumber = new Intl.NumberFormat('pt-BR')
 
-export function ScoreChart({ players, rounds, currentScores }: {
+export function ScoreChart({ players, colors, rounds, currentScores }: {
   players: Player[]
+  colors: Map<string, string>
   rounds: Round[]
   currentScores?: Record<string, string>
 }) {
@@ -39,12 +39,13 @@ export function ScoreChart({ players, rounds, currentScores }: {
       canvas.width = Math.round(width * scale)
       canvas.height = Math.round(height * scale)
       context.setTransform(scale, 0, 0, scale, 0, 0)
-      context.font = '12px "Segoe UI", sans-serif'
+      const unit = parseFloat(getComputedStyle(canvas).fontSize) / 16
+      context.font = `700 ${13 * unit}px "Nunito Variable", sans-serif`
 
-      const top = 14
-      const bottom = height - 30
-      const left = Math.ceil(context.measureText(formatNumber.format(topValue)).width) + 14
-      const right = width - 18
+      const top = 14 * unit
+      const bottom = height - 30 * unit
+      const left = Math.ceil(context.measureText(formatNumber.format(topValue)).width) + 14 * unit
+      const right = width - 20 * unit
       const x = (index: number) => roundCount === 1
         ? (left + right) / 2
         : left + (right - left) * index / (roundCount - 1)
@@ -60,21 +61,21 @@ export function ScoreChart({ players, rounds, currentScores }: {
         context.lineTo(right, y(value))
         context.stroke()
         context.fillStyle = '#536357'
-        context.fillText(formatNumber.format(value), left - 8, y(value))
+        context.fillText(formatNumber.format(value), left - 8 * unit, y(value))
       }
 
       const labelInterval = Math.max(1, Math.ceil(roundCount / Math.max(1, Math.floor((right - left) / 54))))
       context.textAlign = 'center'
       for (let round = 0; round < roundCount; round += labelInterval) {
-        context.fillText(`R${round + 1}`, x(round), bottom + 17)
+        context.fillText(`R${round + 1}`, x(round), bottom + 17 * unit)
       }
 
       for (const [index, points] of series.entries()) {
-        const color = colors[index % colors.length]
+        const color = colors.get(players[index].id)!
         context.strokeStyle = color
         context.fillStyle = color
-        context.lineWidth = 2.4
-        context.setLineDash(patterns[index % patterns.length])
+        context.lineWidth = 2.4 * unit
+        context.setLineDash(patterns[index % patterns.length].map(length => length * unit))
         context.beginPath()
         for (const [round, score] of points.entries()) {
           if (score === undefined) continue
@@ -86,7 +87,7 @@ export function ScoreChart({ players, rounds, currentScores }: {
         for (const [round, score] of points.entries()) {
           if (score === undefined) continue
           context.beginPath()
-          context.arc(x(round), y(score), 3, 0, Math.PI * 2)
+          context.arc(x(round), y(score), 3 * unit, 0, Math.PI * 2)
           context.fill()
         }
       }
@@ -99,7 +100,7 @@ export function ScoreChart({ players, rounds, currentScores }: {
     })
     observer.observe(canvas)
     return () => observer.disconnect()
-  }, [players, rounds, currentScores, roundCount])
+  }, [players, colors, rounds, currentScores, roundCount])
 
   return (
     <section className="panel chart-panel" aria-labelledby="chart-heading">
@@ -107,8 +108,8 @@ export function ScoreChart({ players, rounds, currentScores }: {
       {players.length === 0 ? <p>Reative um jogador para ver o gráfico.</p> : roundCount > 0 ? (
         <>
           <ul className="chart-legend">
-            {players.map((player, index) => (
-              <li key={player.id}><span style={{ backgroundColor: colors[index % colors.length] }} />{player.name}</li>
+            {players.map(player => (
+              <li key={player.id}><span style={{ backgroundColor: colors.get(player.id) }} />{player.name}</li>
             ))}
           </ul>
           <div className="chart-plot">
@@ -130,17 +131,17 @@ export function ScoreChart({ players, rounds, currentScores }: {
             />
             {selectedRound !== null && guideX !== undefined && plot.current && (
               <>
-                <span className="chart-round-guide" aria-hidden="true" style={{ left: guideX, height: plot.current.bottom - 14 }} />
-                <div className="chart-round-tooltip" role="tooltip" style={{ left: `clamp(8px, ${guideX + 12}px, max(8px, calc(100% - 228px)))` }}>
+                <span className="chart-round-guide" aria-hidden="true" style={{ left: guideX, height: `calc(${plot.current.bottom}px - .875rem)` }} />
+                <div className="chart-round-tooltip" role="tooltip" style={{ left: `clamp(.5rem, ${guideX + 12}px, 100% - 14.25rem)` }}>
                   <strong>Rodada {selectedRound + 1}</strong>
                   <dl>
-                    {players.map((player, index) => {
+                    {players.map(player => {
                       const score = selectedRound < rounds.length
                         ? rounds[selectedRound].scores[player.id]
                         : currentScores?.[player.id]
                       return (
                         <div key={player.id}>
-                          <dt><span className="chart-player-color" style={{ backgroundColor: colors[index % colors.length] }} aria-hidden="true" />{player.name}</dt>
+                          <dt><span className="chart-player-color" style={{ backgroundColor: colors.get(player.id) }} aria-hidden="true" />{player.name}</dt>
                           <dd>{score === undefined ? 'Sem lançamento' : formatNumber.format(Number(score))}</dd>
                         </div>
                       )
